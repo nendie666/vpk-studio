@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+
+type Props = { id: number; wireframe: boolean; onError: (message: string) => void };
+
+export default function ModelView({ id, wireframe, onError }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const material = useRef<THREE.MeshStandardMaterial | null>(null);
+  const [stats, setStats] = useState("Загрузка модели…");
+
+  useEffect(() => {
+    const node = box.current;
+    if (!node) return;
+    let stale = false;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.domElement.className = "absolute inset-0";
+    node.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    const surface = new THREE.MeshStandardMaterial({
+      color: 0xb8b8c0,
+      roughness: 0.65,
+      side: THREE.DoubleSide,
+      wireframe,
+    });
+    material.current = surface;
+
+    // Студийный свет: заполняющий, основной и контровой.
+    const key = new THREE.DirectionalLight(0xffffff, 2);
+    key.position.set(3, 5, 4);
+    const rim = new THREE.DirectionalLight(0x8899ff, 1);
+    rim.position.set(-4, 2, -3);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x333344, 1.5), key, rim);
+
+    const resize = () => {
+      const { clientWidth: w, clientHeight: h } = node;
+      if (!w || !h) return;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(node);
+    resize();
+    renderer.setAnimationLoop(() => renderer.render(scene, camera));
+
+    invoke<ArrayBuffer>("model_glb", { id })
+      .then((buffer) => new GLTFLoader().parseAsync(buffer, ""))
+      .then((gltf) => {
+        if (stale) return;
+        let vertices = 0;
+        let triangles = 0;
+        let meshes = 0;
+        gltf.scene.traverse((object) => {
+          if (!(object instanceof THREE.Mesh)) return;
+          const geometry: THREE.BufferGeometry = object.geometry;
+          if (!geometry.attributes.normal) geometry.computeVertexNormals();
+          object.material = surface;
+          vertices += geometry.attributes.position.count;
+          triangles += (geometry.index?.count ?? geometry.attributes.position.count) / 3;
+          meshes++;
+        });
+        if (!meshes) throw new Error("в модели нет отображаемой геометрии");
+
+        const bounds = new THREE.Box3().setFromObject(gltf.scene);
+        const center = bounds.getCenter(new THREE.Vector3());
+        const radius = bounds.getSize(new THREE.Vector3()).length() / 2 || 1;
+        const half = THREE.MathUtils.degToRad(camera.fov / 2);
+        const distance = (radius / Math.sin(half) / Math.min(1, camera.aspect)) * 1.1;
+        camera.near = radius / 100;
+        camera.far = radius * 100;
+        camera.position.copy(center).addScaledVector(new THREE.Vector3(0.6, 0.35, 1).normalize(), distance);
+        camera.updateProjectionMatrix();
+        controls.target.copy(center);
+        controls.update();
+
+        const grid = new THREE.GridHelper(radius * 4, 20, 0x555555, 0x333333);
+        grid.position.set(center.x, bounds.min.y, center.z);
+        scene.add(gltf.scene, grid);
+        setStats(
+          `Вершин: ${vertices.toLocaleString("ru")}, треугольников: ${triangles.toLocaleString("ru")}, сабмешей: ${meshes}`,
+        );
+      })
+      .catch((e) => !stale && onError(String(e)));
+
+    return () => {
+      stale = true;
+      renderer.setAnimationLoop(null);
+      observer.disconnect();
+      controls.dispose();
+      scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) object.geometry.dispose();
+      });
+      surface.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss(); // браузер ограничивает число WebGL-контекстов
+      renderer.domElement.remove();
+    };
+  }, [id]);
+
+  useEffect(() => {
+    if (material.current) material.current.wireframe = wireframe;
+  }, [wireframe]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div ref={box} className="relative min-h-0 flex-1 overflow-hidden bg-[#1b1b1f]" />
+      <p className="border-t border-neutral-800 px-3 py-1.5 text-neutral-400">{stats}</p>
+    </div>
+  );
+}

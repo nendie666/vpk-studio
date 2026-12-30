@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+/* Палитра: тёмный сланец и один акцент. */
+@theme {
+  --color-ink: #0d1117;
+  --color-panel: #131820;
+  --color-card: #181f29;
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-accent: #e05a47;
+  --color-accent-hover: #ea6b59;
+  --color-muted: #8793a6;
+  --color-ok: #5fb98a;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+}
+
+@layer base {
+  :root { color-scheme: dark; }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--color-ink);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  input, textarea, .cm-content, .selectable { user-select: text; }
+
+  button, select, input { transition: all 150ms ease; }
+  button:not(:disabled) { cursor: pointer; }
+  button:not(:disabled):active { transform: scale(0.98); }
+  button:focus-visible, select:focus-visible { outline: 1px solid var(--color-accent); outline-offset: -1px; }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(255 255 255 / 0.09);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: rgb(255 255 255 / 0.18); }
+}
+
+/* Разделители панелей подсвечиваются при наведении и перетаскивании. */
+.ide-handle { background: var(--color-line); outline: none; transition: background-color 150ms, box-shadow 150ms; }
+.ide-handle[data-resize-handle-state="hover"],
+.ide-handle[data-resize-handle-state="drag"],
+.ide-handle:focus-visible { background: var(--color-accent); box-shadow: 0 0 0 1px rgb(224 90 71 / 0.4); }
+
+.ide-tabs { scrollbar-width: none; }
+
+@keyframes modalIn { from { opacity: 0; transform: translateY(-8px) scale(0.98); } }
+@keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+.animate-modal { animation: modalIn 160ms cubic-bezier(0.16, 1, 0.3, 1); }
+.animate-toast { animation: toastIn 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}
