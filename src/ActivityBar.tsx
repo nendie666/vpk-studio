@@ -1,5 +1,4 @@
-import type { ReactNode } from "react";
-import { Files, Box, Settings } from "lucide-react";
+import { Files, Box } from "lucide-react";
 
 export type View = "explorer" | "search";
 const ITEMS = [
@@ -7,11 +6,10 @@ const ITEMS = [
   { view: "search", Icon: Box, label: "Ресурсы" },
 ] as const;
 
-export default function ActivityBar({ current, onSelect, onSettings, children }: {
-  current: View; onSelect: (view: View) => void; onSettings: () => void; children: ReactNode;
+export default function ActivityBar({ current, onSelect }: {
+  current: View; onSelect: (view: View) => void;
 }) {
   return (
-    <>
     <nav aria-label="Панели" className="activity relative m-2 flex shrink-0 rounded-xl border border-line bg-black/25 p-1">
       <span aria-hidden className={`absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg border border-white/10 bg-white/10 shadow-sm transition-transform duration-200 ${current === "search" ? "translate-x-full" : ""}`} />
       {ITEMS.map(({ view, Icon, label }) => (
@@ -21,12 +19,5 @@ export default function ActivityBar({ current, onSelect, onSettings, children }:
         </button>
       ))}
     </nav>
-    {children}
-    <div className="shrink-0 border-t border-line p-2">
-      <button className="btn w-full justify-start gap-2" onClick={onSettings} title="Настройки (Ctrl+,)">
-        <Settings size={16} />Настройки
-      </button>
-    </div>
-    </>
   );
 }

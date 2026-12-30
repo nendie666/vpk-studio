@@ -1,4 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="#f05d48">
-  <path d="M1 4h7.5L16 18 23.5 4H31L16 30z"/>
-  <path d="M12 4h8l-4 8z" fill="#ffb5a4"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="vpkSpectrum" gradientUnits="userSpaceOnUse" x1="3" y1="16" x2="29" y2="16">
+      <stop offset="0" stop-color="#EA4335"/>
+      <stop offset=".13" stop-color="#EA4335"/>
+      <stop offset=".36" stop-color="#FBBC05"/>
+      <stop offset=".58" stop-color="#34A853"/>
+      <stop offset=".66" stop-color="#34A853"/>
+      <stop offset=".89" stop-color="#4285F4"/>
+      <stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+  </defs>
+  <path d="M5.2 6.2 16 26 26.8 6.2" fill="none" stroke="url(#vpkSpectrum)" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

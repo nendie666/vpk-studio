@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ArrowRight, Box, Clock3, Folder, FolderOpen, Layers, Plus, X, type LucideIcon } from "lucide-react";
+import Mark from "./Mark";
 import { templates, type Template } from "./templates";
 
 type Props = {
@@ -48,8 +49,8 @@ export default function StartScreen(props: Props) {
           <div className="flex items-center gap-3 text-[11px] font-semibold tracking-[.22em] text-accent-hover">
             <span className="h-px w-8 bg-accent" />МАСТЕРСКАЯ DOTA 2
           </div>
-          <h1 className="my-2 text-[clamp(44px,4.7vw,70px)] leading-[1.12] font-bold tracking-[-.05em] text-white">VPK Studio</h1>
-          <p className="text-[clamp(14px,1.3vw,19px)] text-slate-300">Иконки, звуки и тексты для вашей Dota 2.</p>
+          <h1 className="my-2 flex items-center gap-[.23em] text-[clamp(44px,4.7vw,70px)] leading-[1.12] font-bold tracking-[-.05em] text-white"><Mark size="1.1em" />VPK Studio</h1>
+          <p className="text-[clamp(14px,1.3vw,19px)] text-slate-300">Иконки, эффекты, звуки и тексты для вашей Dota 2.</p>
           <button onClick={props.onOpenGame} disabled={busy || detecting}
             title={archive ?? gamePak ?? "Выберите файл pak01_dir.vpk в папке game/dota"}
             className="mt-3 flex items-center gap-2 self-start rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-xs backdrop-blur-md hover:bg-white/10">

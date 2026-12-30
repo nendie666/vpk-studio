@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Check, CodeXml, ExternalLink, FolderOpen, Info, Layers, Palette, RotateCcw, Settings2, X } from "lucide-react";
+import Mark from "./Mark";
 import HotkeysPanel from "./HotkeysPanel";
 import { destinationLabel } from "./TitleBar";
 import { defaults, isGamePak, themes, type SettingsModel, type Theme } from "./preferences";
@@ -101,7 +102,7 @@ export default function Settings({ model, initial, onClose }: {
                 </button>
               ))}
             </div>
-            <small>Сейчас выбрана тема «{themes[theme]}». В режиме «Авто» зима длится с 1 декабря по 5 января включительно.</small>
+            <small>Сейчас выбрана тема «{themes[theme]}». В режиме «Авто» с 1 декабря по 5 января включительно действует зимняя тема, с 6 января — Google Prism.</small>
             <Switch label="Падающий снег" hint="Только в зимней теме, пока включены анимации." value={prefs.snow} onChange={(snow) => update({ snow })} />
             <Switch label="Анимации" hint="Плавные переходы и эффекты интерфейса." value={prefs.animations} onChange={(animations) => update({ animations })} />
           </>}
@@ -136,7 +137,7 @@ export default function Settings({ model, initial, onClose }: {
           </>}
           {page === "about" && <>
             <div className="flex items-center gap-3 rounded-xl bg-white/5 p-3">
-              <img src={new URL("./assets/mark.svg", import.meta.url).href} alt="" width="34" />
+              <Mark size={34} />
               <strong>VPK Studio · v{version}</strong>
               <a className="ml-auto flex items-center gap-1 text-accent-hover hover:underline" href="https://github.com" target="_blank" rel="noreferrer"
                 onClick={(e) => {

@@ -91,7 +91,7 @@ export default function ResourcePanel(props: Props) {
             </button>
           ) : <div className="grid grid-cols-3 gap-1 px-2 py-2 text-xs">
             {FILTERS.map(([f, label]) => (
-              <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} title={f === "type:audio" ? "VSND, WAV, MP3" : f || "Все типы файлов"}
+              <button key={f} data-category={f} onClick={() => setFilter(f)} aria-pressed={filter === f} title={f === "type:audio" ? "VSND, WAV, MP3" : f || "Все типы файлов"}
                 className={`rounded-lg px-0.5 py-1 ${filter === f ? "bg-accent/15 text-accent-hover" : "text-muted hover:bg-card hover:text-white"}`}>
                 {label}
               </button>

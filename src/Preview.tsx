@@ -2,12 +2,13 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { Box, Copy, Download, FilePlus2, ImageDown, Loader2, Pencil } from "lucide-react";
-import { formatSize, type FileRow } from "./files";
+import { formatSize, type FileRow, type ParticleEdit } from "./files";
 import type { SaveRef } from "./Confirmation";
 import AudioPlayer from "./AudioPlayer";
 import Editor from "./Editor";
 
 const TextEditor = lazy(() => import("./TextEditor"));
+const ParticleView = lazy(() => import("./ParticleView"));
 const ModelView = lazy(() => import("./ModelView"));
 
 type Data = { crc: number } & (
@@ -32,6 +33,8 @@ type Props = {
   modRoot?: string;
   onCreate?: () => void;
   onAdd?: () => void;
+  onParticleSave: (edit: ParticleEdit) => Promise<boolean>;
+  onChild: (path: string) => void;
   onExtract: () => void;
   onStatus: (text: string, error?: boolean) => void;
   onDirty: (dirty: boolean) => void;
@@ -44,14 +47,15 @@ const CHECKER = {
   backgroundSize: "20px 20px",
 };
 
-export default function Preview({ file, volume, modRoot, gamePak, saveRef, onCreate, busy, active, onAdd, onExtract, onStatus, onDirty, onDiscard }: Props) {
+export default function Preview({ file, onParticleSave, onChild, volume, modRoot, gamePak, saveRef, onCreate, busy, active, onAdd, onExtract, onStatus, onDirty, onDiscard }: Props) {
   const [editing, setEditing] = useState(false);
   const [wireframe, setWireframe] = useState(false);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   // Модели и изображения с диска не считаем текстом.
   const sound = /\.(vsnd_c|wav|mp3)$/i.test(file.path);
-  const textCandidate = !sound && file.source === "mod" && !/\.(vtex_c|vmdl_c|png|jpe?g)$/i.test(file.path);
+  const particle = /\.vpcf_c$/i.test(file.path);
+  const textCandidate = !particle && !sound && file.source === "mod" && !/\.(vtex_c|vmdl_c|png|jpe?g)$/i.test(file.path);
   // undefined: ещё читаем; null: редактировать как текст нельзя.
   const [source, setSource] = useState<Source | null | undefined>(textCandidate ? undefined : null);
   const textDirty = useRef(false);
@@ -59,7 +63,7 @@ export default function Preview({ file, volume, modRoot, gamePak, saveRef, onCre
 
   useEffect(() => {
     // У текстов проекта уже есть read_text. Не упаковываем их повторно в VPK.
-    if (sound || (textCandidate && source !== null)) return;
+    if (particle || sound || (textCandidate && source !== null)) return;
     let stale = false;
     setError("");
     invoke<Data>("preview_file", { id: file.id })
@@ -68,7 +72,7 @@ export default function Preview({ file, volume, modRoot, gamePak, saveRef, onCre
     return () => {
       stale = true;
     };
-  }, [file.id, file.version, sound, textCandidate, source === null]);
+  }, [file.id, file.version, particle, sound, textCandidate, source === null]);
 
   useEffect(() => {
     if (!textCandidate) return;
@@ -150,8 +154,8 @@ export default function Preview({ file, volume, modRoot, gamePak, saveRef, onCre
         {file.source === "vpk" && (
           <button className={BUTTON} onClick={onExtract} disabled={busy}><Download size={13} />Скачать файл</button>
         )}
-        {onCreate && !editing && <button className="btn" onClick={onCreate} title="Создайте мод, чтобы добавить в него файл игры">Создать мод и добавить</button>}
-        {onAdd && !editing && (
+        {onCreate && !particle && !editing && <button className="btn" onClick={onCreate} title="Создайте мод, чтобы добавить в него файл игры">Создать мод и добавить</button>}
+        {onAdd && !particle && !editing && (
           <button
             onClick={onAdd}
             disabled={busy}
@@ -182,7 +186,9 @@ export default function Preview({ file, volume, modRoot, gamePak, saveRef, onCre
         )}
         {sound && <AudioPlayer id={file.id} name={name} active={active} version={file.version} inMod={file.source === "mod"}
           saveRef={saveRef} onDirty={onDirty} onStatus={onStatus} />}
-        {!sound && !asText && ((!data && !error) || source === undefined) && (
+        {particle && <ParticleView id={file.id} active={active} version={file.version} inMod={file.source === "mod"}
+          onSaveCopy={onParticleSave} onCopy={onAdd ?? onCreate} onChild={onChild} busy={busy} saveRef={saveRef} onDirty={onDirty} onStatus={onStatus} />}
+        {!particle && !sound && !asText && ((!data && !error) || source === undefined) && (
           <Loader2 size={18} aria-label="Загрузка" className="m-auto animate-spin text-muted" />
         )}
 

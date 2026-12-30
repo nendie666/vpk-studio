@@ -4,7 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 export const themes = {
   auto: "Авто (Зимняя до 5 января)",
   winter: "Зимняя (Ледяная)",
-  glass: "Стандартная (Liquid Glass)",
+  prism: "4-в-1 (Google Prism)",
   material: "Material 3",
 };
 export type Theme = keyof typeof themes;
@@ -25,6 +25,7 @@ function loadPreferences(): Preferences {
     for (const key of Object.keys(defaults) as (keyof Preferences)[]) {
       if (typeof saved[key] === typeof defaults[key]) Object.assign(result, { [key]: saved[key] });
     }
+    if (saved.theme === "glass") result.theme = "prism";
     if (!Object.prototype.hasOwnProperty.call(themes, result.theme)) result.theme = "auto";
     if (!(result.fontSize >= 10 && result.fontSize <= 28)) result.fontSize = defaults.fontSize;
     return result;
@@ -33,9 +34,9 @@ function loadPreferences(): Preferences {
   }
 }
 
-export function seasonalTheme(date: Date): "winter" | "glass" {
+export function seasonalTheme(date: Date): "winter" | "prism" {
   const month = date.getMonth();
-  return month === 11 || (month === 0 && date.getDate() <= 5) ? "winter" : "glass";
+  return month === 11 || (month === 0 && date.getDate() <= 5) ? "winter" : "prism";
 }
 
 function useAppearance(theme: Theme) {

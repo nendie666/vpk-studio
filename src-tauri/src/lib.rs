@@ -1,5 +1,6 @@
 mod audio;
 mod pack;
+mod particles;
 mod preview;
 mod steam;
 mod vmdl;
@@ -205,6 +206,39 @@ fn atomic_replace(dest: &Path, data: &[u8]) -> Result<(), String> {
     tmp.as_file().sync_all().map_err(|e| e.to_string())?;
     tmp.persist(dest).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[tauri::command(async)]
+fn load_particle(id: usize, state: State<'_, AppState>, ws: State<'_, Workspace>) -> Result<particles::Particle, String> {
+    let (path, bytes) = load(id, &state, &ws)?;
+    if !path.ends_with(".vpcf_c") { return Err("Выберите эффект .vpcf_c".into()); }
+    particles::inspect(&bytes)
+}
+
+#[tauri::command(async)]
+fn save_particle(
+    id: usize, crc: u32, colors: Vec<[u8; 3]>, overwrite: bool,
+    state: State<'_, AppState>, ws: State<'_, Workspace>,
+) -> Result<Added, String> {
+    let (path, dest, bytes) = if id >= DISK_BASE {
+        let dest = mod_file(id, &ws)?;
+        let bytes = std::fs::read(&dest).map_err(|e| e.to_string())?;
+        (dest.to_string_lossy().into_owned(), dest, bytes)
+    } else {
+        let archive = state.current()?;
+        let entry = archive.entries.get(id).ok_or("Эффект не найден")?;
+        let dest = workspace::join_inside(&ws.root()?, &entry.path)?;
+        if dest.exists() && !overwrite {
+            return Ok(Added { path: entry.path.clone(), exists: true });
+        }
+        let bytes = archive.read(entry).map_err(|e| e.to_string())?;
+        (entry.path.clone(), dest, bytes)
+    };
+    if !path.to_ascii_lowercase().ends_with(".vpcf_c") { return Err("Требуется файл .vpcf_c".into()); }
+    let output = particles::recolor(&bytes, crc, &colors)?;
+    std::fs::create_dir_all(dest.parent().ok_or("Нет папки мода")?).map_err(|e| e.to_string())?;
+    atomic_replace(&dest, &output)?;
+    Ok(Added { path, exists: false })
 }
 
 #[tauri::command(async)]
@@ -446,6 +480,8 @@ pub fn run() {
             startup_vpk,
             original_rgba,
             restore_original,
+            load_particle,
+            save_particle,
             load_audio,
             replace_audio,
             open_vpk,

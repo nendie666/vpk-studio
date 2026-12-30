@@ -1,3 +1,4 @@
+export type ParticleEdit = { crc: number; colors: number[][] };
 export type FileRow = { id: number; path: string; size: number; archive: number };
 export type Archive = { path: string; base: string; count: number };
 

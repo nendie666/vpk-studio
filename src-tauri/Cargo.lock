@@ -2607,6 +2607,9 @@ name = "ruzstd"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
+dependencies = [
+ "twox-hash",
+]
 
 [[package]]
 name = "same-file"
@@ -3721,7 +3724,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vpk-studio"
-version = "1.5.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "byteorder",
@@ -3732,6 +3735,7 @@ dependencies = [
  "md-5",
  "notify",
  "percent-encoding",
+ "ruzstd",
  "serde",
  "serde_json",
  "tauri",

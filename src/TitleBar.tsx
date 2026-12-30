@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Settings, Copy, ArrowRight, Hammer, Keyboard, Loader2, Minus, PanelLeft, Search, Square, X } from "lucide-react";
+import { Settings, Copy, ArrowRight, Hammer, Check, ChevronDown, FileDown, Folder, Gamepad2, Loader2, Minus, PanelLeft, Search, Square, X } from "lucide-react";
 
+import Mark from "./Mark";
 import { version } from "../package.json";
 
 type Props = {
@@ -12,7 +13,6 @@ type Props = {
   onHome: () => void;
   onReturn: () => void;
   onPanel: () => void;
-  onKeys: () => void;
   project: { root: string; name: string } | null;
   targets: string[];
   slot: string;
@@ -34,6 +34,87 @@ export function destinationLabel(path: string) {
     dota_mods: "В папку модов",
   };
   return labels[folder] ?? folder;
+}
+
+function DestinationMenu({ targets, slot, onSlot }: Pick<Props, "targets" | "slot" | "onSlot">) {
+  const paths = [...targets, ""];
+  const label = (path: string) => path ? destinationLabel(path) : "Сохранить в файл (.vpk)…";
+  const [cursor, setCursor] = useState<number | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const expanded = cursor !== null;
+  const selected = paths.indexOf(slot);
+  const current = Math.min(cursor ?? (selected < 0 ? paths.length - 1 : selected), paths.length - 1);
+  const close = () => setCursor(null);
+
+  useEffect(() => {
+    if (!expanded) return;
+    function outside(e: PointerEvent) {
+      if (!root.current?.contains(e.target as Node)) setCursor(null);
+    }
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("blur", close);
+    };
+  }, [expanded]);
+
+  useEffect(() => {
+    if (expanded) document.getElementById(menuId + current)?.scrollIntoView({ block: "nearest" });
+  }, [current, expanded, menuId]);
+
+  function choose(path: string) {
+    onSlot(path);
+    close();
+  }
+
+  return (
+    <div ref={root} className="relative min-w-0">
+      <button type="button" className="btn destination-trigger" role="combobox"
+        aria-label={"Куда сохранить собранный мод · " + label(slot)}
+        aria-expanded={expanded} aria-controls={expanded ? menuId : undefined}
+        aria-activedescendant={expanded ? menuId + current : undefined}
+        title={slot || "Выберите папку при сборке"} onBlur={close}
+        onClick={() => expanded ? close() : setCursor(current)}
+        onKeyDown={(e) => {
+          if (e.ctrlKey || e.metaKey) return;
+          switch (e.key) {
+            case "ArrowDown": case "ArrowUp":
+              setCursor(expanded ? (current + (e.key === "ArrowDown" ? 1 : -1) + paths.length) % paths.length : current);
+              break;
+            case "Home": setCursor(0); break;
+            case "End": setCursor(paths.length - 1); break;
+            case "Escape": close(); break;
+            case "Enter": case " ":
+              if (!e.repeat) expanded ? choose(paths[current]) : setCursor(current);
+              break;
+            default: return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+        }}>
+        <span className="truncate">{label(slot)}</span>
+        <ChevronDown size={14} className="shrink-0 transition-transform" />
+      </button>
+      {expanded && (
+        <ul id={menuId} role="listbox" aria-label="Место сборки" className="destination-menu enter"
+          onMouseDown={(e) => e.preventDefault()}>
+          {paths.map((path, i) => {
+            const Icon = !path ? FileDown : /dota_mods[\\/]/i.test(path) ? Folder : Gamepad2;
+            return (
+              <li key={path} id={menuId + i} role="option" aria-selected={path === slot}
+                data-current={i === current} title={path || "Выбрать путь при сборке"}
+                onPointerMove={() => setCursor(i)} onClick={() => choose(path)}>
+                <Icon size={16} /><span className="flex-1">{label(path)}</span>
+                {path === slot && <Check size={15} />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function WindowControls({ onError }: { onError: (e: unknown) => void }) {
@@ -76,9 +157,9 @@ function WindowControls({ onError }: { onError: (e: unknown) => void }) {
 export default function TitleBar(props: Props) {
   const { project, targets, slot, onSlot, onSearch, onBuild, building, busy, onError } = props;
   return (
-    <header data-tauri-drag-region className="frost-bar flex h-[52px] shrink-0 items-center gap-3 border-b border-line bg-ink/60 pl-4 backdrop-blur-xl">
+    <header data-tauri-drag-region className="frost-bar relative z-30 flex h-[52px] shrink-0 items-center gap-3 border-b border-line bg-ink/60 pl-4 backdrop-blur-xl">
       <button onClick={props.onHome} className="flex items-center gap-2 rounded-lg py-1 text-sm font-semibold tracking-tight" title="На главную">
-        <img src={new URL("./assets/mark.svg", import.meta.url).href} draggable={false} width="25" alt="" />
+        <Mark size={25} />
         VPK Studio <span className="text-[10px] font-medium text-muted">v{version}</span>
       </button>
       {!props.home && (
@@ -98,19 +179,14 @@ export default function TitleBar(props: Props) {
       )}
       {!props.home && project && (
         <div className="flex items-center gap-2">
-            <select value={slot} aria-label="Куда сохранить собранный мод" title={slot || "Выберите папку при сборке"}
-              onChange={(e) => onSlot(e.target.value)} className="field h-8 max-w-56 text-xs text-muted">
-              {targets.map((t) => <option key={t} value={t} title={t}>{destinationLabel(t)}</option>)}
-              <option value="">Сохранить в файл (.vpk)...</option>
-            </select>
-          <button onClick={onBuild} disabled={busy} title="Упаковать сохранённые файлы мода в архив VPK (Ctrl+B)" className="primary">
+          <DestinationMenu slot={slot} targets={targets} onSlot={onSlot} />
+          <button onClick={onBuild} disabled={busy} title="Упаковать сохранённые файлы мода в архив VPK (Ctrl+B)" className="primary build-btn">
             {building ? <Loader2 size={14} className="animate-spin" /> : <Hammer size={14} />}
             {building ? "Сборка…" : "Собрать мод"}
           </button>
         </div>
       )}
-      <button onClick={props.onKeys} className="icon-btn" title="Горячие клавиши" aria-label="Горячие клавиши"><Keyboard size={19} /></button>
-      <button onClick={props.onSettings} className="icon-btn" title="Настройки (Ctrl+,)" aria-label="Настройки"><Settings size={18} /></button>
+      <button onClick={props.onSettings} className="icon-btn" title="Настройки" aria-label="Настройки"><Settings size={18} /></button>
       <span className="h-5 w-px bg-line" />
       <WindowControls onError={onError} />
     </header>

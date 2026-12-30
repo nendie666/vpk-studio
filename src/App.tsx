@@ -18,7 +18,7 @@ import StartScreen, { NewModDialog } from "./StartScreen";
 import StatusBar, { type Build } from "./StatusBar";
 import TitleBar from "./TitleBar";
 import Toasts, { type Toast } from "./Toasts";
-import { formatSize, type Archive, type FileRow } from "./files";
+import { formatSize, type Archive, type FileRow, type ParticleEdit } from "./files";
 
 import { useConfirmation, type SaveHandle } from "./Confirmation";
 import type { Template } from "./templates";
@@ -59,7 +59,7 @@ export default function App() {
   const [savingAll, setSavingAll] = useState(false);
   const savingRef = useRef(false);
   const [template, setTemplate] = useState<Template | null>(null);
-  const [pendingCopy, setPendingCopy] = useState<FileRow | null>(null);
+  const [pendingCopy, setPendingCopy] = useState<(FileRow & { edit?: ParticleEdit }) | null>(null);
   const modal = !!page || naming || palette || !!confirm.dialog || savingAll;
   const [busy, setBusy] = useState(false);
   const [loadingArchive, setLoadingArchive] = useState(false);
@@ -264,7 +264,7 @@ export default function App() {
       report(`${command === "create_project" ? "Мод создан" : "Проект открыт"}: ${next.root}`);
       if (pendingCopy && command === "create_project") {
         setPendingCopy(null);
-        await addToMod(pendingCopy, true);
+        await addToMod(pendingCopy, true, pendingCopy.edit);
       } else if (!archive && gamePak) await openArchive(gamePak);
     } catch (e) {
       fail(e);
@@ -362,29 +362,47 @@ export default function App() {
     }
   }
 
-  async function addToMod(file: FileRow, created = false) {
+  async function showChild(path: string) {
+    const target = path.replace(/\.vpcf$/i, ".vpcf_c").toLowerCase();
+    const local = nodes.find((n) => n.path.toLowerCase() === target);
+    if (local) return openModFile(local);
+    if (!archive && (!gamePak || !(await openArchive(gamePak)))) return report("Откройте архив игры", true);
+    try {
+      const result = await invoke<{ files: FileRow[] }>("search_files", { query: target });
+      const row = result.files.find((r) => r.path.toLowerCase() === target);
+      if (row) openVpkFile(row);
+      else report("Дочерний эффект не найден в открытом архиве", true);
+    } catch (e) { fail(e); }
+  }
+
+  async function addToMod(file: FileRow, created = false, edit?: ParticleEdit) {
     if (!project && !created) {
-      setPendingCopy(file);
+      setPendingCopy({ ...file, edit });
       setNaming(true);
       return;
     }
     setBusy(true);
     try {
       type Added = { path: string; exists: boolean };
-      let added = await invoke<Added>("add_to_mod", { id: file.id, overwrite: false });
+      const copy = (overwrite: boolean) => edit
+        ? invoke<Added>("save_particle", { id: file.id, ...edit, overwrite })
+        : invoke<Added>("add_to_mod", { id: file.id, overwrite });
+      let added = await copy(false);
       if (added.exists) {
         if (dirtyRef.current.has(`mod:${added.path}`)) {
           return report("Сначала сохраните или отмените правки в копии мода.", true);
         }
-        if (await confirm.ask({ title: "Заменить файл мода?", detail: `${added.path} уже есть в моде. Заменить его копией из архива?`, action: "Заменить" }) !== "save") return;
-        added = await invoke<Added>("add_to_mod", { id: file.id, overwrite: true });
+        if (await confirm.ask({ title: "Заменить файл мода?", detail: `${added.path} уже есть в моде. Заменить его ${edit ? "перекрашенным эффектом" : "копией из архива"}?`, action: "Заменить" }) !== "save") return;
+        added = await copy(true);
         closeTabs((k) => k === `mod:${added.path}`);
       }
-      report(`Добавлено в мод: ${added.path}`);
+      if (edit) closeTabs((k) => k === `vpk:${added.path}`);
+      report(`${edit ? "Эффект сохранён в мод" : "Добавлено в мод"}: ${added.path}`);
       const tree = await refreshTree();
       const node = tree?.find((n) => n.path === added.path);
       showSidebar("explorer");
       if (node) await openModFile(node);
+      return true;
     } catch (e) {
       fail(e);
     } finally {
@@ -466,7 +484,6 @@ export default function App() {
       // e.code не зависит от раскладки: сочетания работают и на русской.
       if (e.code === "KeyS") return e.preventDefault(); // сохраняет активный редактор
       const actions: Record<string, () => unknown> = {
-        Comma: showSettings,
         KeyN: () => !busy && setNaming(true),
         KeyO: () => !busy && pickProject(),
         KeyB: () => !busy && buildMod(),
@@ -513,7 +530,6 @@ export default function App() {
           onHome={() => setHome(true)}
           onReturn={() => setHome(false)}
           onPanel={togglePanel}
-          onKeys={() => setPage("about")}
           onSettings={showSettings}
           project={project}
           targets={dota?.targets ?? []}
@@ -536,7 +552,7 @@ export default function App() {
           <PanelGroup direction="horizontal" autoSaveId="ide-main">
             <Panel ref={sidebar} collapsible collapsedSize={0} defaultSize={27} minSize={23} maxSize={50}>
               <aside className="glass flex h-full flex-col overflow-hidden">
-                <ActivityBar current={view} onSelect={showSidebar} onSettings={showSettings}>
+                <ActivityBar current={view} onSelect={showSidebar} />
                 <div className={view === "explorer" ? "enter flex min-h-0 flex-1 flex-col" : "hidden"}>
                   <div className="flex items-center px-2 pb-2">
                     <span className="min-w-0 flex-1 truncate pl-2 font-semibold" title={project?.root}>{project?.name ?? "Файлы мода"}</span>
@@ -559,7 +575,6 @@ export default function App() {
                     activeId={activeTab?.source === "vpk" ? activeTab.id : null} canAdd={!!project || !!template}
                     onOpenArchive={openArchive} onSelect={openVpkFile} onAdd={addToMod} onError={fail} />
                 </div>
-                </ActivityBar>
               </aside>
             </Panel>
             <PanelResizeHandle className="ide-handle w-2.5" />
@@ -604,6 +619,8 @@ export default function App() {
                         file={tab}
                         volume={volume(tab)}
                         busy={working}
+                        onParticleSave={async (edit) => (await addToMod(tab, false, edit)) === true}
+                        onChild={showChild}
                         onExtract={() => extract(tab)}
                         onAdd={project && tab.source === "vpk" ? () => addToMod(tab) : undefined}
                         onDiscard={() => discard(tab.key)}
