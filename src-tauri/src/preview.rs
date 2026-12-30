@@ -81,7 +81,7 @@ pub fn build(vpk: &Vpk, entry: &Entry) -> Result<Preview, VpkError> {
         texture(&vpk.read(entry)?)
     } else if let Some(mime) = mime.filter(|_| size <= DATA_LIMIT) {
         Body::Image { url: data_url(mime, &vpk.read(entry)?) }
-    } else if !compiled && size <= TEXT_LIMIT {
+    } else if !compiled && (size <= TEXT_LIMIT || (ext == "txt" && size <= crate::workspace::TEXT_LIMIT)) {
         text(vpk.read(entry)?, ext)
     } else {
         let note = (!compiled).then(|| "Файл слишком большой для предпросмотра".to_string());

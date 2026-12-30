@@ -70,7 +70,7 @@ pub fn detect() -> Detected {
     }
 
     let mut seen = HashSet::new();
-    let (mut vpks, mut targets) = (Vec::new(), Vec::new());
+    let mut result = Detected { vpks: Vec::new(), targets: Vec::new() };
     for library in libraries {
         let game: PathBuf = ["steamapps", "common", "dota 2 beta", "game"]
             .iter()
@@ -78,6 +78,31 @@ pub fn detect() -> Detected {
         if !game.join("dota").is_dir() || !seen.insert(game.to_string_lossy().to_lowercase()) {
             continue;
         }
+        result.add_game(&game);
+    }
+    result
+}
+
+pub fn from_folder(path: PathBuf) -> Result<Detected, String> {
+    let mut candidates = vec![path.join("game"), path.clone()];
+    if path.ends_with("dota") {
+        if let Some(parent) = path.parent() {
+            candidates.push(parent.to_owned());
+        }
+    }
+    let game = candidates.into_iter()
+        .find(|dir| dir.is_absolute() && dir.join("dota/pak01_dir.vpk").is_file())
+        .ok_or("Не найден game/dota/pak01_dir.vpk. Выберите папку dota 2 beta или game.")?;
+    let mut result = Detected { vpks: Vec::new(), targets: Vec::new() };
+    result.add_game(&game);
+    if result.vpks.is_empty() {
+        return Err("Не удалось прочитать архивы игры. Проверьте доступ к папке.".into());
+    }
+    Ok(result)
+}
+
+impl Detected {
+    fn add_game(&mut self, game: &std::path::Path) {
         for folder in std::iter::once("dota").chain(LANGUAGE_DIRS) {
             let dir = game.join(folder);
             let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -89,13 +114,12 @@ pub fn detect() -> Detected {
                 .filter(|p| p.to_string_lossy().ends_with("_dir.vpk"))
                 .collect();
             found.sort();
-            vpks.extend(found);
+            self.vpks.extend(found);
             if folder != "dota" {
                 // pak01 в языковой папке принадлежит Valve, берём отдельный слот.
-                targets.push(dir.join("pak30_dir.vpk"));
+                self.targets.push(dir.join("pak30_dir.vpk"));
             }
         }
-        targets.push(game.join("dota_mods").join("pak01_dir.vpk"));
+        self.targets.push(game.join("dota_mods").join("pak01_dir.vpk"));
     }
-    Detected { vpks, targets }
 }

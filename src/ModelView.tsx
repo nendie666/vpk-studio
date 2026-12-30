@@ -85,7 +85,7 @@ export default function ModelView({ id, wireframe, onError }: Props) {
         grid.position.set(center.x, bounds.min.y, center.z);
         scene.add(gltf.scene, grid);
         setStats(
-          `Вершин: ${vertices.toLocaleString("ru")}, треугольников: ${triangles.toLocaleString("ru")}, сабмешей: ${meshes}`,
+          `Вершин: ${vertices.toLocaleString("ru")}, треугольников: ${triangles.toLocaleString("ru")}, частей: ${meshes}`,
         );
       })
       .catch((e) => !stale && onError(String(e)));
@@ -111,8 +111,10 @@ export default function ModelView({ id, wireframe, onError }: Props) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={box} className="relative min-h-0 flex-1 overflow-hidden bg-[#1b1b1f]" />
-      <p className="border-t border-neutral-800 px-3 py-1.5 text-neutral-400">{stats}</p>
+      <div ref={box} className="relative min-h-0 flex-1 overflow-hidden bg-[radial-gradient(ellipse,#292f40,transparent)]" />
+      <p title={stats} className="border-t border-line bg-panel px-3 py-2 text-center text-xs text-muted">
+        {stats.startsWith("Загрузка") ? stats : "Перетаскивайте мышью для вращения · Колесо — масштаб"}
+      </p>
     </div>
   );
 }

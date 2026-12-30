@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Loader2, Search } from "lucide-react";
-import type { FileRow } from "./App";
+import { Loader2, Search, X } from "lucide-react";
+import type { FileRow } from "./files";
 import type { TreeNode } from "./FileTree";
 import { fileIcon } from "./fileIcon";
 
@@ -10,6 +10,7 @@ type Props = {
   hasArchive: boolean;
   loading: boolean;
   canAdd: boolean;
+  onBrowse: () => void;
   onOpenMod: (node: TreeNode) => void;
   onOpenVpk: (file: FileRow) => void;
   onAdd: (file: FileRow) => void;
@@ -22,18 +23,21 @@ type Item = { key: string; path: string; where: string; open: () => void; add?: 
 export default function QuickOpen(props: Props) {
   const { nodes, hasArchive, loading, canAdd, onClose } = props;
   const [query, setQuery] = useState("");
+  const [pending, setPending] = useState(false);
   const [found, setFound] = useState<FileRow[]>([]);
   const [index, setIndex] = useState(0);
   const selected = useRef<HTMLLIElement>(null);
 
   useEffect(() => {
     setFound([]);
+    setPending(!!(hasArchive && query.trim()));
     if (!hasArchive || loading || !query.trim()) return;
     let stale = false;
     const timer = window.setTimeout(() => {
       invoke<{ files: FileRow[] }>("search_files", { query })
         .then((r) => !stale && setFound(r.files.slice(0, 30)))
-        .catch((e) => !stale && props.onError(e));
+        .catch((e) => !stale && props.onError(e))
+        .finally(() => !stale && setPending(false));
     }, 100);
     return () => {
       stale = true;
@@ -79,15 +83,15 @@ export default function QuickOpen(props: Props) {
   }
 
   return (
-    <div className="fixed inset-x-0 bottom-0 top-[38px] z-40 flex items-start justify-center bg-black/55 pt-4" onMouseDown={onClose}>
+    <div className="shade" onMouseDown={onClose}>
       <div
-        role="dialog"
+        role="dialog" aria-modal
         aria-label="Быстрый поиск"
         onMouseDown={(e) => e.stopPropagation()}
-        className="animate-modal w-[640px] max-w-[90vw] overflow-hidden rounded-xl border border-white/10 bg-card shadow-2xl shadow-black/50"
+        className="modal w-[640px]"
       >
         <div className="flex items-center gap-2 border-b border-line px-3">
-          {loading ? <Loader2 size={15} className="animate-spin text-muted" /> : <Search size={15} className="text-muted" />}
+          {loading || pending ? <Loader2 size={15} className="animate-spin text-muted" /> : <Search size={15} className="text-muted" />}
           <input
             autoFocus
             value={query}
@@ -96,12 +100,16 @@ export default function QuickOpen(props: Props) {
               setIndex(0);
             }}
             onKeyDown={onKey}
-            placeholder="Имя, путь или расширение"
+            placeholder="Введите имя файла или героя, например axe"
             aria-label="Запрос"
-            className="flex-1 bg-transparent py-3 font-mono outline-none"
+            className="min-w-0 flex-1 bg-transparent py-4 text-sm outline-none"
           />
+          <button onClick={onClose} className="icon-btn" title="Закрыть (Esc)" aria-label="Закрыть"><X size={17} /></button>
         </div>
-        <ul className="max-h-96 overflow-y-auto py-1">
+        {!hasArchive && !loading && (
+          <button onClick={props.onBrowse} className="m-3 text-accent-hover">Выбрать архив Dota 2 для поиска в игре</button>
+        )}
+        <ul className="max-h-[50vh] overflow-y-auto p-2">
           {items.map((item, i) => {
             const name = item.path.split("/").pop() ?? item.path;
             const { Icon, color } = fileIcon(name);
@@ -110,11 +118,11 @@ export default function QuickOpen(props: Props) {
                 <button
                   onClick={(e) => run(item, e.ctrlKey || e.metaKey)}
                   onMouseMove={() => setIndex(i)}
-                  className={`flex w-full items-center gap-2 px-3 py-1 text-left active:!scale-100 ${i === at ? "bg-white/[0.06] shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left active:!scale-100 ${i === at ? "bg-accent/12" : ""}`}
                 >
                   <Icon size={14} className={`shrink-0 ${color}`} />
-                  <span className="shrink-0 font-mono text-xs">{name}</span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted">{item.path}</span>
+                  <span className="max-w-[52%] truncate font-medium">{name}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted">{item.path}</span>
                   <span className="shrink-0 text-xs text-muted">{item.where}</span>
                 </button>
               </li>
@@ -122,12 +130,12 @@ export default function QuickOpen(props: Props) {
           })}
           {items.length === 0 && (
             <li className="px-3 py-4 text-muted">
-              {loading ? "Читаю архив игры…" : query ? "Ничего не найдено" : "Введите имя файла из мода или из игры"}
+              {loading ? "Открываем ресурсы…" : pending ? "Ищем…" : query ? "Ничего не найдено. Попробуйте часть имени." : "Введите имя файла из мода или из игры"}
             </li>
           )}
         </ul>
         <p className="border-t border-line px-3 py-1.5 text-xs text-muted">
-          Enter открывает файл{canAdd && ", Ctrl+Enter берёт файл игры в мод"}
+          Enter — открыть{canAdd && " · Ctrl+Enter — добавить в мод"} · Esc — закрыть
         </p>
       </div>
     </div>

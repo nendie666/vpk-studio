@@ -79,26 +79,26 @@ const highlight = HighlightStyle.define([
   { tag: t.string, color: "#d9a58b" },
   { tag: t.number, color: "#b5cea8" },
   { tag: [t.bool, t.atom, t.null, t.keyword], color: "#c4a7e7" },
-  { tag: t.comment, color: "#687589", fontStyle: "italic" },
+  { tag: t.comment, color: "#8d99ad", fontStyle: "italic" },
   { tag: [t.brace, t.punctuation, t.operator], color: "#8793a6" },
   { tag: [t.function(t.variableName), t.className], color: "#e2c08d" },
 ]);
 
 const theme = EditorView.theme(
   {
-    "&": { height: "100%", backgroundColor: "#0d1117", color: "#d5dce8", fontSize: "12.5px" },
+    "&": { height: "100%", backgroundColor: "#080a0f66", color: "#e3e7ef", fontSize: "inherit" },
     "&.cm-focused": { outline: "none" },
-    ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "20px" },
-    ".cm-gutters": { backgroundColor: "#0d1117", color: "#4f5b6d", border: "none" },
+    ".cm-scroller": { fontFamily: "var(--font-mono)", fontSize: "inherit", lineHeight: "1.63" },
+    ".cm-gutters": { backgroundColor: "#12151d", color: "#8791a1", border: "none" },
     ".cm-activeLine": { backgroundColor: "rgb(255 255 255 / 0.035)" },
     ".cm-activeLineGutter": { backgroundColor: "transparent", color: "#d5dce8" },
-    ".cm-cursor": { borderLeftColor: "#e05a47", borderLeftWidth: "2px" },
+    ".cm-cursor": { borderLeftColor: "var(--color-accent)", borderLeftWidth: "2px" },
     "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
       { backgroundColor: "#2b3a52" },
     ".cm-panels": { backgroundColor: "#131820", color: "#d5dce8" },
     ".cm-panels.cm-panels-bottom": { borderTop: "1px solid rgb(255 255 255 / 0.08)" },
-    ".cm-textfield": { backgroundColor: "#0d1117", border: "1px solid rgb(255 255 255 / 0.12)" },
-    ".cm-button": { backgroundImage: "none", backgroundColor: "#181f29", border: "1px solid rgb(255 255 255 / 0.12)" },
+    ".cm-textfield": { borderRadius: "6px", backgroundColor: "#0d1117", border: "1px solid rgb(255 255 255 / 0.12)" },
+    ".cm-button": { borderRadius: "6px", backgroundImage: "none", backgroundColor: "#181f29", border: "1px solid rgb(255 255 255 / 0.12)" },
   },
   { dark: true },
 );

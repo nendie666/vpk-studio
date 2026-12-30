@@ -9,6 +9,15 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: "three-core", test: /three\.core\.js$/ }],
+        },
+      },
+    },
+  },
   server: {
     port: 1420,
     strictPort: true,

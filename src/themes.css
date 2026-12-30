@@ -1,0 +1,232 @@
+/* Настройки */
+.settings[open] {
+  display: flex;
+  flex-direction: column;
+  width: 820px;
+  height: min(598px, 91vh);
+  max-height: 91vh;
+  overflow: hidden;
+  padding: 0;
+}
+.settings strong { display: block; font-weight: 600; }
+.settings small { display: block; color: var(--color-muted); font-size: 12px; margin-top: 5px; line-height: 1.5; }
+.pref-nav {
+  flex: 0 0 204px;
+  padding: 14px 10px;
+  border-right: 1px solid var(--color-line);
+  background: #0002;
+  overflow: auto;
+}
+.pref-nav button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 10px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  color: var(--color-muted);
+  font-weight: 500;
+  width: 100%;
+}
+.pref-nav button:hover, .theme-option:hover { background-color: #ffffff0a; color: white; }
+.pref-nav button[aria-current] {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent-hover);
+}
+.theme-option {
+  background: #ffffff04;
+  border: 1px solid var(--color-line);
+  border-radius: 13px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+.theme-option[aria-pressed=true] {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+}
+.theme-sample {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 7px;
+  margin-bottom: 7px;
+  background: linear-gradient(110deg, #080a0f 15%, #332328);
+  --swatch: #f05d48;
+}
+.theme-sample[data-sample=auto] {
+  background: linear-gradient(120deg, #372325, #17181d 49%, #1a202b 50%, #1c3446);
+  --swatch: linear-gradient(110deg, #f05d48 50%, #38bdf8 50%);
+}
+.theme-sample[data-sample=winter] {
+  background: radial-gradient(ellipse at 86% 0%, #38bdf82e, transparent 55%), #080a0f;
+  box-shadow: inset 0 2px 3px -1px #e8f7ff99;
+  --swatch: #38bdf8;
+}
+.theme-sample[data-sample=material] { background: #282c36; --swatch: #a8c7fa; border-radius: 24px; }
+.theme-sample i { width: 15px; height: 15px; border-radius: 50%; background: var(--swatch); }
+.theme-sample i:nth-child(2) { width: 32%; height: 5px; background: #ffffff55; border-radius: 3px; }
+.theme-sample i:last-child { width: 21%; height: 11px; border-radius: 8px; margin-left: auto; }
+.pref-switch {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  text-align: left;
+  border-top: 1px solid var(--color-line);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.pref-switch:enabled:active { scale: 1; }
+.switch-track {
+  flex: 0 0 38px;
+  border-radius: 18px;
+  padding: 3px;
+  background-color: #ffffff24;
+  transition: background-color .18s;
+}
+.switch-track::after {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background-color: #e7eaf0;
+  transition: transform .18s;
+}
+[aria-checked=true] .switch-track { background-color: var(--color-accent); }
+[aria-checked=true] .switch-track::after { transform: translateX(16px); background-color: var(--color-ink); }
+@media (max-width: 860px) {
+  .pref-nav { flex-basis: 175px; }
+  .pref-nav button { font-size: 12px; gap: 6px; padding-inline: 5px; }
+  .settings dl > div { flex-wrap: wrap; }
+}
+
+/* Ледяные детали на нейтральном графите */
+.studio[data-theme=winter] {
+  --color-accent: #38bdf8;
+  --color-accent-hover: #86d9ff;
+  background: #080a0f;
+}
+[data-theme=winter] .dashboard { background: radial-gradient(ellipse at 70% 17%, #ffffff08, transparent 56%), #080a0f; }
+[data-theme=winter] .glass { background-image: linear-gradient(145deg, #ffffff0b, #ffffff04); }
+[data-theme=winter] .landscape { filter: hue-rotate(190deg) saturate(.86); }
+[data-theme=winter] .quick-card { --tint: #e4eff7; background: linear-gradient(135deg, #ffffff11, #ffffff07), #080a0fd9; }
+[data-theme=winter] .quick-card:first-child { --tint: #60caff; }
+[data-theme=winter] .quick-card:enabled:hover { --tint: #70ceff; }
+[data-theme=winter] .primary {
+  background-image: linear-gradient(120deg, #ffffff20, #60a5fa77);
+  box-shadow: inset 0 1px 1px #ffffff57, 0 3px 17px #38bdf832;
+}
+[data-theme=winter] .primary:hover { box-shadow: 0 3px 23px #38bdf85c; }
+[data-theme=winter] .activity > span {
+  background: #38bdf81f;
+  border-color: #38bdf84d;
+  box-shadow: inset 0 0 14px #60a5fa12;
+}
+[data-theme=winter] .activity [aria-pressed=true] { color: #b7eaff; }
+[data-theme=winter] .modal { background-color: #13151af5; }
+[data-theme=winter] :is(.dashboard button.glass, .frost-bar, .modal:not(dialog)) { position: relative; }
+[data-theme=winter] :is(.quick-card, .dashboard button.glass, .modal, .frost-bar)::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  inset: -1px 0 auto;
+  height: 17px;
+  border-radius: inherit;
+  background:
+    url("./assets/frost.svg") center top / 100% 7px no-repeat,
+    radial-gradient(ellipse 32px 18px at 1% 0%, #e6f4ff4a, transparent),
+    radial-gradient(ellipse 40px 18px at 99% 0%, #e6f4ff38, transparent);
+}
+[data-theme=winter] :is(.quick-card,.dashboard button.glass)::before { top: -4px; height: 24px; background-size: 100% 10px, auto, auto; }
+[data-theme=winter] .frost-bar::before { opacity: .63; height: 12px; background-size: 100% 5px, auto, auto; }
+
+/* Два повторяющихся слоя движутся за контентом. У панелей и главной свой фон. */
+.studio[data-snow=true] { overflow: hidden; }
+[data-snow=true] .dashboard { isolation: isolate; }
+.studio[data-snow=true]::before,
+.studio[data-snow=true]::after,
+[data-snow=true] .dashboard::before,
+[data-snow=true] .dashboard::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: -300px -40px 0;
+  z-index: -1;
+  background:
+    radial-gradient(circle at 15% 11%, #ffffff88 .8px, transparent 1.8px),
+    radial-gradient(circle at 38% 59%, #ffffff6b 1px, transparent 2px),
+    radial-gradient(circle at 88% 40%, #ffffff94 1.1px, transparent 2px),
+    radial-gradient(circle at 58% 87%, #e7f2ff7a .7px, transparent 1.6px),
+    radial-gradient(circle at 74% 21%, #ffffff60 .6px, transparent 1.5px),
+    radial-gradient(circle at 7% 73%, #e7f2ff66 .7px, transparent 1.3px);
+  background-size: 353px 300px;
+  animation: snowfall 16s linear infinite;
+}
+.studio[data-snow=true]::after, [data-snow=true] .dashboard::after {
+  opacity: .5;
+  background-size: 251px 300px;
+  animation-duration: 27s;
+  animation-delay: -12s;
+}
+@keyframes snowfall {
+  0% { transform: translate(0,0); }
+  50% { transform: translate(22px,150px); }
+  100% { transform: translate(0,300px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio[data-snow=true]::before, .studio[data-snow=true]::after,
+  [data-snow=true] .dashboard::before, [data-snow=true] .dashboard::after { content: none; }
+}
+.studio[data-motion=off] *, .studio[data-motion=off] *::before, .studio[data-motion=off] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+[data-motion=off] .quick-card:enabled:hover { translate: none; }
+
+/* Тональные поверхности Material */
+.studio[data-theme=material] {
+  --color-ink: #111318;
+  --color-panel: #191c22;
+  --color-card: #282c36;
+  --color-line: #ffffff0a;
+  --color-accent: #a8c7fa;
+  --color-accent-hover: #c6dbff;
+  --color-muted: #b9c1d0;
+  background: #111318;
+}
+[data-theme=material] .dashboard { background: #111318; }
+[data-theme=material] .landscape { filter: hue-rotate(208deg) saturate(.52); opacity: .65; }
+[data-theme=material] :is(.modal, .glass, .quick-card, .activity, .field, .btn, .icon-btn, .primary, .tile-icon) {
+  border-color: transparent;
+  box-shadow: none;
+  background-image: none;
+  backdrop-filter: none;
+}
+[data-theme=material] :is(.modal, .glass, .quick-card) {
+  --tint: #a8c7fa;
+  border-radius: 24px;
+  background-color: #191c22;
+}
+[data-theme=material] .modal { background-color: #20232c; }
+[data-theme=material] .quick-card:first-child { background-color: #24334d; }
+[data-theme=material] :is(.quick-card, .dashboard button.glass):enabled:hover { background: #303743; }
+[data-theme=material] :is(.btn, .field, .tile-icon, .activity) { background-color: #282c36; }
+[data-theme=material] :is(.btn, .icon-btn, .primary, .activity, .activity > *, .pref-nav button, .field, header button[title^="Найти"]) { border-radius: 9999px; }
+[data-theme=material] :is(.btn,.icon-btn):enabled:hover { background-color: #3a4150; }
+[data-theme=material] :is(.primary, .activity > span, .pref-nav button[aria-current], button[aria-pressed=true]:not(.theme-option)) {
+  background-color: var(--color-accent);
+  color: #08284d;
+  box-shadow: none;
+}
+[data-theme=material] .activity button[aria-pressed=true] { background: transparent; }
+[data-theme=material] .primary:enabled:hover { background-color: #c6dbff; }
+[data-theme=material] .theme-option { border-radius: 20px; }
+[data-theme=material] .tile-icon svg { filter: none; }
+[data-theme=material] :is(.cm-editor,.cm-gutters,.cm-panels) { background-color: #191c22; }

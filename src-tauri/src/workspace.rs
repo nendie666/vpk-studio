@@ -13,7 +13,8 @@ use tauri::{AppHandle, Emitter};
 /// Id не меньше этого значения означают файл проекта, а не запись VPK.
 pub const DISK_BASE: usize = 1 << 30;
 const TREE_LIMIT: usize = 50_000;
-const TEXT_LIMIT: u64 = 5 * 1024 * 1024;
+// Полная русская локализация Dota 2 превышает 5 МиБ.
+pub(crate) const TEXT_LIMIT: u64 = 16 * 1024 * 1024;
 
 struct Project {
     root: PathBuf,
@@ -96,9 +97,16 @@ fn check_name(name: &str) -> Result<&str, String> {
 }
 
 pub fn create(documents: &Path, name: &str) -> Result<PathBuf, String> {
-    let name = check_name(name)?;
     let base = documents.join("VPK Studio Projects");
     fs::create_dir_all(&base).map_err(text_of)?;
+    create_in(&base, name)
+}
+
+pub fn create_in(base: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = check_name(name)?;
+    if !base.is_absolute() || !base.is_dir() {
+        return Err("Папка проектов недоступна. Выберите другую папку в настройках.".into());
+    }
     let root = base.join(name);
     // create_dir атомарно отказывает, если проект уже есть.
     fs::create_dir(&root).map_err(|e| format!("Не удалось создать «{name}»: {e}"))?;

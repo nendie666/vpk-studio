@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" fill="none">
+  <defs>
+    <linearGradient id="face" x1=".1" y1="0" x2=".95" y2=".6">
+      <stop stop-color="#49505e"/><stop offset=".48" stop-color="#222833"/><stop offset="1" stop-color="#0e1118"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fff" stop-opacity=".04"/><stop offset=".6" stop-color="#cad6eb" stop-opacity=".52"/><stop offset="1" stop-color="#fff" stop-opacity=".04"/>
+    </linearGradient>
+    <linearGradient id="glow" x1=".1" y1=".85" x2=".9" y2=".1">
+      <stop stop-color="#ff422d" stop-opacity="0"/><stop offset=".6" stop-color="#f05d48" stop-opacity=".75"/><stop offset="1" stop-color="#ff9578" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="44" height="44" patternUnits="userSpaceOnUse">
+      <path d="M0 44V0H44" stroke="#b6c4df" stroke-opacity=".15"/>
+    </pattern>
+    <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+      <path d="M0 0v6" stroke="#e9f2ff" stroke-opacity=".15"/>
+    </pattern>
+    <filter id="blur" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="13"/></filter>
+    <path id="slash" d="M563 391 819-19"/>
+  </defs>
+  <rect width="1000" height="420" fill="url(#grid)"/>
+  <g stroke="#cdd4ea" stroke-opacity=".16">
+    <path d="M177 388 427-12M335 414 605-18M500 414 770-18M721 412 989-18M408 0 665 412M224 0 481 412"/>
+    <circle cx="615" cy="146" r="151" stroke-dasharray="3 7"/>
+    <path d="M290 146h630M615 0v360"/>
+  </g>
+  <path d="M268-24H422L642 327 574 419H540Z" fill="url(#face)" stroke="url(#edge)" opacity=".8"/>
+  <path d="M305 17H414L601 317H492Z" fill="url(#hatch)" opacity=".55"/>
+  <path d="M424-24 645 329" stroke="#090c10" stroke-width="14"/>
+  <path d="M549-20H718L634 116Z" fill="url(#face)" stroke="url(#edge)"/>
+  <path d="M713-32H906L620 426H427Z" fill="#07090e" stroke="url(#edge)"/>
+  <path d="M714-32H797L508 430H425Z" fill="url(#face)" stroke="url(#edge)"/>
+  <path d="M840-32H1000L715 424H555Z" fill="url(#face)" stroke="url(#edge)" opacity=".6"/>
+  <path d="M859-32H902L618 422H575Z" fill="url(#hatch)"/>
+  <use href="#slash" stroke="url(#glow)" stroke-width="22" filter="url(#blur)"/>
+  <use href="#slash" stroke="url(#glow)" stroke-width="5"/>
+  <path d="M659 237 793 22M385 31l33 53M515 275l19 30" stroke="#ff725b" stroke-width="2"/>
+  <path d="M752 130 796 60" stroke="#ffd0af" stroke-width="1.5"/>
+  <path d="M635 151h-40M615 131v40M280 83v10M275 88h10M875 176h10M880 171v10" stroke="#e9f1ff" stroke-opacity=".55"/>
+  <circle cx="615" cy="151" r="3" fill="#f05d48"/>
+</svg>

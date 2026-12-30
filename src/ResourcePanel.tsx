@@ -1,15 +1,20 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { FilePlus2, FolderOpen, Gamepad2, Search } from "lucide-react";
-import { formatSize, type Archive, type FileRow } from "./App";
+import { FilePlus2, FolderOpen, Gamepad2, Loader2, Search, X } from "lucide-react";
+import { fileIcon } from "./fileIcon";
+import { formatSize, type Archive, type FileRow } from "./files";
+
+import type { Template } from "./templates";
 
 type Result = { total: number; files: FileRow[] };
 type Props = {
+  template: Template | null;
+  onClearTemplate: () => void;
   archive: Archive | null;
   gamePak: string | undefined;
   busy: boolean;
   activeId: number | null;
-  title?: string;
+  loading: boolean;
   canAdd: boolean;
   onOpenArchive: (path?: string) => void;
   onSelect: (file: FileRow) => void;
@@ -17,13 +22,14 @@ type Props = {
   onError: (e: unknown) => void;
 };
 
-const FILTERS = ["", ".vtex_c", ".vmdl_c", ".vpcf_c", ".vsnd_c", ".txt"];
+const FILTERS = [["", "Все"], [".vtex_c", "Текстуры"], [".txt", "Тексты"], [".vmdl_c", "Модели"], [".vpcf_c", "Эффекты"], ["type:audio", "Звуки"]];
 const EMPTY: Result = { total: 0, files: [] };
 
 export default function ResourcePanel(props: Props) {
-  const { archive, title = "Ресурсы Dota 2", gamePak, busy, activeId, canAdd, onOpenArchive, onSelect, onAdd, onError } = props;
+  const { template, archive, loading, gamePak, busy, activeId, canAdd, onOpenArchive, onSelect, onAdd, onError } = props;
+  const [pending, setPending] = useState(false);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useState<string>(template?.filter ?? "");
   const [result, setResult] = useState(EMPTY);
 
   // Старые id не относятся к новому архиву.
@@ -32,79 +38,89 @@ export default function ResourcePanel(props: Props) {
   }, [archive]);
 
   useEffect(() => {
-    if (!archive) return;
+    if (!archive || loading) return;
+    setPending(true);
     let stale = false;
     const timer = window.setTimeout(() => {
-      invoke<Result>("search_files", { query: `${query} ${filter}` })
+      invoke<Result>("search_files", { query: `${template?.folder ?? ""} ${query} ${filter}` })
         .then((r) => !stale && setResult(r))
-        .catch((e) => !stale && onError(e));
+        .catch((e) => { if (!stale) { setResult(EMPTY); onError(e); } })
+        .finally(() => !stale && setPending(false));
     }, 120);
     return () => {
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [query, filter, archive]);
+  }, [query, filter, archive, loading, template]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 px-3 py-1.5">
-        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-        {gamePak && (
-          <button onClick={() => onOpenArchive(gamePak)} disabled={busy} title={gamePak} aria-label="Открыть ресурсы игры" className="text-muted hover:text-slate-100">
-            <Gamepad2 size={14} />
+      <div className="flex items-center px-2 pb-2">
+        <span className="min-w-0 flex-1 truncate pl-2 font-semibold" title={archive?.path}>
+          {archive && archive.path !== gamePak ? archive.base : "Ресурсы Dota 2"}
+        </span>
+        {gamePak && archive?.path !== gamePak && (
+          <button onClick={() => onOpenArchive(gamePak)} disabled={busy} title="Вернуться к ресурсам Dota 2" aria-label="Открыть ресурсы игры" className="icon-btn">
+            <Gamepad2 size={16} />
           </button>
         )}
-        <button onClick={() => onOpenArchive()} disabled={busy} title="Открыть другой VPK" aria-label="Открыть другой VPK" className="text-muted hover:text-slate-100">
-          <FolderOpen size={14} />
+        <button onClick={() => onOpenArchive()} disabled={busy} title="Открыть другой архив VPK" aria-label="Открыть архив" className="icon-btn">
+          <FolderOpen size={16} />
         </button>
       </div>
-
-      {!archive ? (
-        <p className="px-3 text-muted">
-          {gamePak ? "Нажмите значок геймпада, чтобы открыть архив игры." : "Dota 2 не найдена. Откройте pak01_dir.vpk вручную."}
-        </p>
+      {loading ? (
+        <p className="flex items-center gap-2 px-4 text-muted"><Loader2 size={16} className="animate-spin" />Открываем архив…</p>
+      ) : !archive ? (
+        <div className="space-y-3 px-4 text-muted">
+          <p>{gamePak ? "Откройте архив, чтобы найти файлы игры." : "Выберите pak01_dir.vpk в папке Dota 2 → game → dota."}</p>
+          <button className="btn" disabled={busy} onClick={() => onOpenArchive(gamePak)}>{gamePak ? "Открыть ресурсы" : "Выбрать архив"}</button>
+        </div>
       ) : (
         <>
-          <label className="mx-2 flex items-center gap-2 rounded-md border border-line bg-ink px-2 focus-within:border-accent">
-            <Search size={13} className="text-muted" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+          <div className="field mx-2 flex items-center gap-2">
+            <Search size={15} className="shrink-0 text-muted" />
+            <input autoFocus={!!template} value={query} onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setQuery("")}
-              placeholder="axe .vmdl_c"
-              aria-label="Поиск по ресурсам игры"
-              className="min-w-0 flex-1 bg-transparent py-1 font-mono text-xs outline-none"
-            />
-          </label>
-          <div className="flex flex-wrap gap-1 px-2 py-1.5 font-mono text-xs">
-            {FILTERS.map((f) => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                aria-pressed={filter === f}
-                className={`rounded px-1.5 py-0.5 ${filter === f ? "bg-card text-slate-100" : "text-muted hover:text-slate-100"}`}
-              >
-                {f || "все"}
+              placeholder={template?.hint ?? "Имя файла, например axe"} aria-label="Поиск по ресурсам игры"
+              className="min-w-0 flex-1 bg-transparent py-2 outline-none" />
+            {query && <button onClick={() => setQuery("")} aria-label="Очистить поиск"><X size={14} /></button>}
+          </div>
+          {template ? (
+            <button className="btn mx-2 my-2 justify-between text-accent-hover" title="Показать все ресурсы" onClick={props.onClearTemplate}>
+              <span className="truncate">{template.title}</span><X size={14} />
+            </button>
+          ) : <div className="grid grid-cols-3 gap-1 px-2 py-2 text-xs">
+            {FILTERS.map(([f, label]) => (
+              <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} title={f === "type:audio" ? "VSND, WAV, MP3" : f || "Все типы файлов"}
+                className={`rounded-lg px-0.5 py-1 ${filter === f ? "bg-accent/15 text-accent-hover" : "text-muted hover:bg-card hover:text-white"}`}>
+                {label}
               </button>
             ))}
-          </div>
-          <ul className="min-h-0 flex-1 overflow-y-auto">
+          </div>}
+          {!pending && !result.total && (
+            <div className="space-y-3 px-4 py-3 text-muted">
+              <p>Файлы не найдены. Проверьте имя или выберите другой тип.</p>
+              <button className="btn" onClick={() => { setQuery(""); setFilter(""); props.onClearTemplate(); }}>Сбросить поиск</button>
+            </div>
+          )}
+          <ul inert={pending} className="min-h-0 flex-1 overflow-y-auto">
             {result.files.map((file) => {
+              const { Icon, color } = fileIcon(file.path);
               const slash = file.path.lastIndexOf("/");
               return (
-                <li key={file.id} className={`group flex items-center hover:bg-card ${activeId === file.id ? "bg-card shadow-[inset_2px_0_0_accent]" : ""}`}>
-                  <button onClick={() => onSelect(file)} title={file.path} className="min-w-0 flex-1 px-3 py-0.5 text-left font-mono text-xs">
+                <li key={file.id} className={`group mx-1 flex items-center rounded-lg hover:bg-card ${activeId === file.id ? "bg-card shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}>
+                  <Icon size={16} className={`ml-2 shrink-0 ${color}`} />
+                  <button onClick={() => onSelect(file)} title={`${file.path} · ${formatSize(file.size)}`} className="min-w-0 flex-1 px-2 py-1.5 text-left text-xs">
                     <span className="block truncate">{file.path.slice(slash + 1)}</span>
                     <span className="block truncate text-muted">{file.path.slice(0, Math.max(slash, 0))}</span>
                   </button>
-                  <span className="shrink-0 px-1 font-mono text-xs text-muted">{formatSize(file.size)}</span>
                   {canAdd && (
                     <button
                       onClick={() => onAdd(file)}
                       disabled={busy}
-                      title="Взять в мод"
-                      aria-label={`Взять в мод: ${file.path}`}
-                      className="mr-1 rounded p-1 text-muted opacity-0 hover:text-accent focus:opacity-100 group-hover:opacity-100"
+                      title="Добавить в мод"
+                      aria-label={`Добавить в мод: ${file.path}`}
+                      className="icon-btn mr-1 hover:text-accent-hover"
                     >
                       <FilePlus2 size={14} />
                     </button>
@@ -113,9 +129,9 @@ export default function ResourcePanel(props: Props) {
               );
             })}
           </ul>
-          <div className="border-t border-line px-3 py-0.5 font-mono text-xs text-muted">
-            {result.total.toLocaleString("ru")} найдено
-            {result.total > result.files.length && `, показано ${result.files.length}`}
+          <div className="border-t border-line px-3 py-2 text-xs text-muted">
+            {pending ? "Ищем…" : `Найдено файлов: ${result.total.toLocaleString("ru")}`}
+            {!pending && result.total > result.files.length && `, показано ${result.files.length}`}
           </div>
         </>
       )}

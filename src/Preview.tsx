@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { Box, Copy, Download, FilePlus2, ImageDown, Loader2, Pencil } from "lucide-react";
-import { formatSize, type FileRow } from "./App";
-import TextEditor from "./TextEditor";
+import { formatSize, type FileRow } from "./files";
+import type { SaveRef } from "./Confirmation";
+import AudioPlayer from "./AudioPlayer";
 import Editor from "./Editor";
-import ModelView from "./ModelView";
+
+const TextEditor = lazy(() => import("./TextEditor"));
+const ModelView = lazy(() => import("./ModelView"));
 
 type Data = { crc: number } & (
   | { kind: "text"; text: string }
@@ -24,6 +27,10 @@ type Props = {
   volume: string;
   busy: boolean;
   active: boolean;
+  gamePak?: string;
+  saveRef: SaveRef;
+  modRoot?: string;
+  onCreate?: () => void;
   onAdd?: () => void;
   onExtract: () => void;
   onStatus: (text: string, error?: boolean) => void;
@@ -31,26 +38,28 @@ type Props = {
   onDiscard: () => Promise<boolean>;
 };
 
-const BUTTON =
-  "flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2.5 py-1 hover:bg-card disabled:opacity-40";
+const BUTTON = "btn";
 const CHECKER = {
-  backgroundImage: "conic-gradient(#181f29 25%, #131820 0 50%, #181f29 0 75%, #131820 0)",
+  backgroundImage: "conic-gradient(#161923 25%, #10131b 0 50%, #161923 0 75%, #10131b 0)",
   backgroundSize: "20px 20px",
 };
 
-export default function Preview({ file, volume, busy, active, onAdd, onExtract, onStatus, onDirty, onDiscard }: Props) {
+export default function Preview({ file, volume, modRoot, gamePak, saveRef, onCreate, busy, active, onAdd, onExtract, onStatus, onDirty, onDiscard }: Props) {
   const [editing, setEditing] = useState(false);
   const [wireframe, setWireframe] = useState(false);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   // Модели и изображения с диска не считаем текстом.
-  const textCandidate = file.source === "mod" && !/\.(vtex_c|vmdl_c|png|jpe?g)$/i.test(file.path);
+  const sound = /\.(vsnd_c|wav|mp3)$/i.test(file.path);
+  const textCandidate = !sound && file.source === "mod" && !/\.(vtex_c|vmdl_c|png|jpe?g)$/i.test(file.path);
   // undefined: ещё читаем; null: редактировать как текст нельзя.
   const [source, setSource] = useState<Source | null | undefined>(textCandidate ? undefined : null);
   const textDirty = useRef(false);
   const name = file.path.split("/").pop() ?? file.path;
 
   useEffect(() => {
+    // У текстов проекта уже есть read_text. Не упаковываем их повторно в VPK.
+    if (sound || (textCandidate && source !== null)) return;
     let stale = false;
     setError("");
     invoke<Data>("preview_file", { id: file.id })
@@ -59,7 +68,7 @@ export default function Preview({ file, volume, busy, active, onAdd, onExtract, 
     return () => {
       stale = true;
     };
-  }, [file.id, file.version]);
+  }, [file.id, file.version, sound, textCandidate, source === null]);
 
   useEffect(() => {
     if (!textCandidate) return;
@@ -115,17 +124,18 @@ export default function Preview({ file, volume, busy, active, onAdd, onExtract, 
   }
 
   return (
-    <section className="flex h-full min-w-0 flex-col bg-ink">
-      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5">
-        <span className="min-w-40 flex-1 truncate font-mono text-[11px] text-muted" title={file.path}>
-          {file.path.split("/").join("  ›  ")}
+    <section className="flex h-full min-w-0 flex-col bg-ink/35">
+      <div className="frost-bar flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5">
+        <span className="rounded-md bg-white/5 px-2 py-1 text-xs text-slate-300" title={volume}>
+          {file.source === "mod" ? "Мод" : "Игра"}
         </span>
-        <span className="font-mono text-[11px] text-muted">{formatSize(file.size)} · {volume}</span>
+        <span className="min-w-24 flex-1 truncate font-medium" title={file.path}>{name}</span>
+        <span className="text-xs text-muted" title={volume}>{formatSize(file.size)}</span>
         {readOnlyText !== null && (
           <button className={BUTTON} onClick={() => copy(readOnlyText)}><Copy size={13} />Копировать</button>
         )}
         {data?.kind === "texture" && data.url && !editing && (
-          <button className={BUTTON} onClick={exportPng}><ImageDown size={13} />В PNG</button>
+          <button className={BUTTON} onClick={exportPng}><ImageDown size={13} />Скачать PNG</button>
         )}
         {data?.kind === "model" && !error && (
           <button className={BUTTON} onClick={() => setWireframe(!wireframe)} aria-pressed={wireframe}>
@@ -133,48 +143,54 @@ export default function Preview({ file, volume, busy, active, onAdd, onExtract, 
           </button>
         )}
         {editable && (
-          <button className={BUTTON} onClick={toggleEditor}>
+          <button className={editing || onAdd ? BUTTON : "primary"} onClick={toggleEditor} title={editing ? "Вернуться к просмотру" : "Рисовать или заменить картинку"}>
             <Pencil size={13} />{editing ? "Выйти из редактора" : "Редактировать"}
           </button>
         )}
         {file.source === "vpk" && (
-          <button className={BUTTON} onClick={onExtract} disabled={busy}><Download size={13} />Извлечь</button>
+          <button className={BUTTON} onClick={onExtract} disabled={busy}><Download size={13} />Скачать файл</button>
         )}
-        {onAdd && (
+        {onCreate && !editing && <button className="btn" onClick={onCreate} title="Создайте мод, чтобы добавить в него файл игры">Создать мод и добавить</button>}
+        {onAdd && !editing && (
           <button
             onClick={onAdd}
             disabled={busy}
-            className="flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 font-medium text-ink hover:bg-accent-hover disabled:opacity-40"
+            title="Скопировать оригинал в папку мода и открыть копию" className="primary"
           >
-            <FilePlus2 size={13} />Взять в мод
+            <FilePlus2 size={13} />Добавить в мод
           </button>
         )}
       </div>
 
-      {source && (
-        <TextEditor
-          active={active}
-          path={file.path}
-          initial={source.text}
-          crlf={source.crlf}
-          onDirty={(value) => {
-            textDirty.current = value;
-            onDirty(value);
-          }}
-          onStatus={onStatus}
-        />
-      )}
-      {readOnlyText !== null && (
-        <TextEditor readOnly active={active} path={file.path} initial={readOnlyText} crlf={false} onDirty={onDirty} onStatus={onStatus} />
-      )}
-      {!asText && ((!data && !error) || source === undefined) && (
-        <Loader2 size={18} aria-label="Загрузка" className="m-auto animate-spin text-muted" />
-      )}
+      <Suspense fallback={<Loader2 size={20} className="m-auto animate-spin text-muted" />}>
+        {source && (
+          <TextEditor
+            saveRef={saveRef}
+            active={active}
+            path={file.path}
+            initial={source.text}
+            crlf={source.crlf}
+            onDirty={(value) => {
+              textDirty.current = value;
+              onDirty(value);
+            }}
+            onStatus={onStatus}
+          />
+        )}
+        {readOnlyText !== null && (
+          <TextEditor readOnly active={active} path={file.path} initial={readOnlyText} crlf={false} onDirty={onDirty} onStatus={onStatus} />
+        )}
+        {sound && <AudioPlayer id={file.id} name={name} active={active} version={file.version} inMod={file.source === "mod"}
+          saveRef={saveRef} onDirty={onDirty} onStatus={onStatus} />}
+        {!sound && !asText && ((!data && !error) || source === undefined) && (
+          <Loader2 size={18} aria-label="Загрузка" className="m-auto animate-spin text-muted" />
+        )}
 
-      {data?.kind === "model" && !error && <ModelView id={file.id} wireframe={wireframe} onError={setError} />}
+        {data?.kind === "model" && !error && <ModelView id={file.id} wireframe={wireframe} onError={setError} />}
 
+      </Suspense>
       {editing && (
-        <Editor id={file.id} name={name} checker={CHECKER} active={active} onDirty={onDirty} onStatus={onStatus} />
+        <Editor path={file.path} gamePak={gamePak} saveRef={saveRef} defaultPath={modRoot ? `${modRoot}/${file.path}`.replace(/\\/g, "/") : undefined} id={file.id} name={name} checker={CHECKER} active={active} onDirty={onDirty} onStatus={onStatus} />
       )}
 
       {imageUrl && !editing && (
@@ -188,9 +204,11 @@ export default function Preview({ file, volume, busy, active, onAdd, onExtract, 
 
       {showCard && (
         <div className="min-h-0 flex-1 overflow-auto p-6">
-          <div className="selectable max-w-xl rounded-lg border border-line bg-card p-5">
+          <div className="glass selectable mx-auto mt-8 max-w-xl rounded-2xl p-6">
             <h2 className="mb-3 break-all text-base font-semibold">{name}</h2>
-            {note && <p className="mb-3 text-accent">{note}</p>}
+            <p className="mb-3 text-muted">Предпросмотр недоступен.{file.source === "vpk" && " Вы можете скачать исходный файл."}</p>
+            {note && <p className="mb-3 text-accent-hover">{note}</p>}
+            <details><summary className="mb-3">Сведения о файле</summary>
             {data?.kind === "texture" && <p className="mb-3">{data.info}</p>}
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 break-all">
               <dt className="text-muted">Путь</dt>
@@ -203,7 +221,7 @@ export default function Preview({ file, volume, busy, active, onAdd, onExtract, 
               <dd className="font-mono">
                 {data ? data.crc.toString(16).padStart(8, "0").toUpperCase() : "недоступно"}
               </dd>
-            </dl>
+            </dl></details>
           </div>
         </div>
       )}

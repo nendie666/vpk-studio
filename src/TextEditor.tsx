@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import type { SaveRef } from "./Confirmation";
+import { PreferencesContext } from "./preferences";
+import { useContext, useImperativeHandle, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { indentWithTab } from "@codemirror/commands";
 import { indentUnit } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import { openSearchPanel } from "@codemirror/search";
 import { basicSetup } from "codemirror";
-import { Save } from "lucide-react";
+import { Save, Search } from "lucide-react";
 import { editorLook, languageFor } from "./codeLanguage";
 
 type Props = {
@@ -15,6 +18,7 @@ type Props = {
   crlf: boolean;
   /** Вкладка на переднем плане: только она реагирует на Ctrl+S. */
   active: boolean;
+  saveRef?: SaveRef;
   readOnly?: boolean;
   onDirty: (dirty: boolean) => void;
   onStatus: (text: string, error?: boolean) => void;
@@ -23,7 +27,8 @@ type Props = {
 // CodeMirror считает одиночный \r переводом строки, сравнивать нужно так же.
 const normalize = (text: string) => text.replace(/\r\n?/g, "\n");
 
-export default function TextEditor({ path, initial, crlf, active, readOnly, onDirty, onStatus }: Props) {
+export default function TextEditor({ saveRef, path, initial, crlf, active, readOnly, onDirty, onStatus }: Props) {
+  const { fontSize } = useContext(PreferencesContext);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const disk = useRef(initial); // что лежит на диске
@@ -50,6 +55,12 @@ export default function TextEditor({ path, initial, crlf, active, readOnly, onDi
         doc: saved.current,
         extensions: [
           basicSetup,
+          EditorState.phrases.of({
+            Find: "Найти", Replace: "Заменить", next: "Далее", previous: "Назад",
+            all: "Все", "match case": "С учётом регистра", "by word": "Целые слова",
+            regexp: "Регулярное выражение", replace: "Заменить", "replace all": "Заменить всё",
+            close: "Закрыть", "Go to line": "К строке",
+          }),
           keymap.of([indentWithTab]),
           indentUnit.of("\t"),
           EditorState.tabSize.of(4),
@@ -75,6 +86,8 @@ export default function TextEditor({ path, initial, crlf, active, readOnly, onDi
     };
   }, []);
 
+  useEffect(() => { view.current?.requestMeasure(); }, [fontSize]);
+
   // Внешнее изменение подхватываем, только если своих правок нет.
   useEffect(() => {
     const editor = view.current;
@@ -84,9 +97,12 @@ export default function TextEditor({ path, initial, crlf, active, readOnly, onDi
     editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: saved.current } });
   }, [initial]);
 
+  useImperativeHandle(saveRef, () => ({ save }));
+
   async function save() {
     const editor = view.current;
-    if (!editor || readOnly || saving.current || !differs(editor.state)) return;
+    if (!editor || readOnly || saving.current) return false;
+    if (!differs(editor.state)) return true;
     saving.current = true;
     const value = editor.state.doc.toString();
     try {
@@ -95,8 +111,10 @@ export default function TextEditor({ path, initial, crlf, active, readOnly, onDi
       saved.current = value;
       setDirty(view.current ? differs(view.current.state) : false);
       onStatus(`Сохранено: ${path}`);
+      return true;
     } catch (e) {
       onStatus(String(e), true);
+      return false;
     } finally {
       saving.current = false;
     }
@@ -116,16 +134,17 @@ export default function TextEditor({ path, initial, crlf, active, readOnly, onDi
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={host} className="min-h-0 flex-1 overflow-hidden" />
-      <div className="flex items-center gap-4 border-t border-line bg-panel px-3 py-1 font-mono text-[11px] text-muted">
+      <div ref={host} style={{ fontSize }} className="min-h-0 flex-1 overflow-hidden" />
+      <div className="frost-bar flex items-center gap-3 border-t border-line bg-panel px-3 py-1.5 text-xs text-muted">
         <span className="mr-auto">
-          {readOnly ? "Только чтение" : dirty ? <span className="text-accent">● Изменён</span> : "Сохранён"}
+          {readOnly ? "Только просмотр" : dirty ? <span className="text-accent">● Изменён</span> : "Сохранён"}
         </span>
-        <span>Стр {cursor.line}, стлб {cursor.column}</span>
-        <span>{language.label}</span>
-        <span>UTF-8 · {crlf ? "CRLF" : "LF"}</span>
+        <span title={`${language.label} · UTF-8 · ${crlf ? "CRLF" : "LF"}`}>Строка {cursor.line}, столбец {cursor.column}</span>
+        <button className="btn" title="Поиск по тексту (Ctrl+F)" onClick={() => view.current && openSearchPanel(view.current)}>
+          <Search size={14} />Найти
+        </button>
         {!readOnly && (
-          <button onClick={save} disabled={!dirty} title="Ctrl+S" className="flex items-center gap-1 hover:text-slate-200 disabled:opacity-40">
+          <button onClick={save} disabled={!dirty} title="Сохранить изменения (Ctrl+S)" className="primary">
             <Save size={12} />Сохранить
           </button>
         )}

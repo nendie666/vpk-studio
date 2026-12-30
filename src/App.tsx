@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
-import { FolderOpen, Plus, RefreshCw } from "lucide-react";
+import { Box, FolderOpen, Plus, RefreshCw, Search } from "lucide-react";
 import "./App.css";
 import ActivityBar, { type View } from "./ActivityBar";
 import EditorTabs, { removeTabs, type Bench, type Tab } from "./EditorTabs";
 import FileTree, { type TreeNode } from "./FileTree";
-import HotkeysPanel from "./HotkeysPanel";
+import Settings, { type SettingsPage } from "./Settings";
+import { isGamePak, PreferencesContext, usePreferences } from "./preferences";
 import Preview, { type Selected } from "./Preview";
 import QuickOpen from "./QuickOpen";
 import ResourcePanel from "./ResourcePanel";
@@ -17,22 +18,17 @@ import StartScreen, { NewModDialog } from "./StartScreen";
 import StatusBar, { type Build } from "./StatusBar";
 import TitleBar from "./TitleBar";
 import Toasts, { type Toast } from "./Toasts";
+import { formatSize, type Archive, type FileRow } from "./files";
 
-export type FileRow = { id: number; path: string; size: number; archive: number };
-export type Archive = { path: string; base: string; count: number };
+import { useConfirmation, type SaveHandle } from "./Confirmation";
+import type { Template } from "./templates";
+
 type Project = { root: string; name: string };
-type Dota = { vpks: string[]; targets: string[] };
 
 const RECENT_KEY = "recent-projects";
-const isGamePak = (path: string) => /[\\/]dota[\\/]pak01_dir\.vpk$/i.test(path);
+
 const isMod = (key: string) => key.startsWith("mod:");
 const isVpk = (key: string) => key.startsWith("vpk:");
-
-export function formatSize(n: number) {
-  if (n < 1024) return `${n} Б`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} КБ`;
-  return `${(n / 1024 ** 2).toFixed(1)} МБ`;
-}
 
 function loadRecent(): string[] {
   try {
@@ -50,12 +46,21 @@ export default function App() {
   const [bench, setBench] = useState<Bench>({ tabs: [], active: null });
   const [dirty, setDirtyState] = useState<Set<string>>(new Set());
   const [recent, setRecent] = useState(loadRecent);
-  const [dota, setDota] = useState<Dota | null>(null);
-  const [slot, setSlot] = useState("");
+  const settings = usePreferences();
+  const { prefs, theme, dota, slot, setSlot } = settings;
+  const [page, setPage] = useState<SettingsPage | null>(null);
+  const showSettings = () => setPage("appearance");
   const [view, setView] = useState<View>("explorer");
-  const [collapsed, setCollapsed] = useState(false);
+  const [home, setHome] = useState(true);
   const [palette, setPalette] = useState(false);
   const [naming, setNaming] = useState(false);
+  const confirm = useConfirmation();
+  const savers = useRef(new Map<string, SaveHandle>());
+  const [savingAll, setSavingAll] = useState(false);
+  const savingRef = useRef(false);
+  const [template, setTemplate] = useState<Template | null>(null);
+  const [pendingCopy, setPendingCopy] = useState<FileRow | null>(null);
+  const modal = !!page || naming || palette || !!confirm.dialog || savingAll;
   const [busy, setBusy] = useState(false);
   const [loadingArchive, setLoadingArchive] = useState(false);
   const [build, setBuild] = useState<Build>({ kind: "idle", text: "Сборки не было" });
@@ -66,13 +71,14 @@ export default function App() {
   const opening = useRef(false);
   const sidebar = useRef<ImperativePanelHandle>(null);
   const gamePak = dota?.vpks.find(isGamePak);
+  const originalPak = gamePak ?? (archive && isGamePak(archive.path) ? archive.path : undefined);
   const activeTab = bench.tabs.find((t) => t.key === bench.active);
 
   // ── Уведомления ────────────────────────────────────────────
   const info = (text: string) => setStatus({ text, error: false });
   function toast(title: string, detail?: string, error = false) {
     const id = ++toastId.current;
-    setToasts((old) => [...old.slice(-3), { id, title, detail, error }]);
+    setToasts((old) => [...old.filter((t) => t.error).slice(-3), { id, title, detail, error }]);
   }
   /** Строка состояния и всплывающее окно. Сообщения о процессе («…») не всплывают. */
   function report(text: string, error = false) {
@@ -95,11 +101,33 @@ export default function App() {
     setDirtyState(next);
   }
 
-  async function confirmDrop(match: (key: string) => boolean) {
-    const keys = [...dirtyRef.current].filter(match);
-    if (keys.length === 0) return true;
-    const names = keys.map((k) => k.split(/[/:]/).pop()).join(", ");
-    return ask(`Несохранённые изменения пропадут: ${names}. Продолжить?`, { kind: "warning" });
+  async function confirmDrop(match: (key: string) => boolean, building = false) {
+    const affected = [...dirtyRef.current].filter(match);
+    if (!affected.length) return true;
+    if (savingRef.current) return false;
+    const choice = await confirm.ask({
+      title: building ? "Сохранить перед сборкой?" : "Сохранить изменения?",
+      detail: (building ? "В архив попадут только сохранённые файлы." : "Без сохранения правки в этих файлах пропадут.") +
+        "\n\n" + affected.map((key) => key.slice(4)).join("\n"),
+      skip: building ? "Собрать без правок" : "Не сохранять",
+    });
+    if (choice !== "save") return choice === "discard";
+    savingRef.current = true;
+    setSavingAll(true);
+    try {
+      for (const key of affected) {
+        if (!dirtyRef.current.has(key)) continue;
+        const editor = savers.current.get(key);
+        if (!editor || !(await editor.save()) || dirtyRef.current.has(key)) return false;
+      }
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    } finally {
+      savingRef.current = false;
+      setSavingAll(false);
+    }
   }
 
   function closeTabs(match: (key: string) => boolean) {
@@ -119,6 +147,7 @@ export default function App() {
   }
 
   function openTab(file: Selected) {
+    setHome(false);
     const tab: Tab = { ...file, key: `${file.source}:${file.path}` };
     setBench((b) => ({
       tabs: b.tabs.some((t) => t.key === tab.key) ? b.tabs : [...b.tabs, tab],
@@ -128,25 +157,31 @@ export default function App() {
 
   // ── Запуск и закрытие окна ─────────────────────────────────
   useEffect(() => {
-    invoke<Dota>("detect_dota_vpk")
-      .then((d) => {
-        setDota(d);
-        setSlot(d.targets.find((t) => /dota_russian[\\/]pak30_dir\.vpk$/i.test(t)) ?? d.targets[0] ?? "");
-      })
-      .catch((e) => {
-        setDota({ vpks: [], targets: [] });
-        fail(e);
-      });
+    if (!isTauri()) return;
+    let cancelled = false;
+    invoke<string | null>("startup_vpk").then((path) => {
+      if (!cancelled && path) {
+        showSidebar("search");
+        void openArchive(path);
+      }
+    }).catch((e) => !cancelled && fail(e));
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
     let disposed = false;
     let stop: (() => void) | undefined;
+    if (!isTauri()) return;
     getCurrentWindow()
       .onCloseRequested(async (event) => {
-        if (dirtyRef.current.size === 0) return;
-        if (!(await ask("Есть несохранённые изменения. Закрыть без сохранения?", { kind: "warning" })))
+        if (disposed) return;
+        if (confirm.pending.current || savingRef.current || document.querySelector("dialog[open]")) {
           event.preventDefault();
+          return;
+        }
+        if (!dirtyRef.current.size) return;
+        event.preventDefault();
+        if (await confirmDrop(() => true)) await getCurrentWindow().destroy().catch(fail);
       })
       .then((unlisten) => (disposed ? unlisten() : (stop = unlisten)))
       .catch(fail);
@@ -174,6 +209,7 @@ export default function App() {
           (t) => t.source === "mod" && !byPath.has(t.path) && !dirtyRef.current.has(t.key),
         );
       });
+      return list;
     } catch (e) {
       fail(e);
     }
@@ -202,35 +238,44 @@ export default function App() {
   }, [project]);
 
   function showSidebar(next: View) {
+    setHome(false);
     setView(next);
     sidebar.current?.expand();
   }
 
   async function enterProject(command: "open_project" | "create_project", args: Record<string, string>) {
-    if (!(await confirmDrop(isMod))) return;
+    if (busy || !(await confirmDrop(isMod))) return;
+    setBusy(true);
     try {
-      const next = await invoke<Project>(command, args);
+      const next = command === "create_project" && prefs.projectsDir
+        ? await invoke<Project>("create_project_in", { ...args, base: prefs.projectsDir })
+        : await invoke<Project>(command, args);
       closeTabs(isMod);
       setNodes([]);
       setProject(next);
       setNaming(false);
       setBuild({ kind: "idle", text: "Сборки не было" });
-      showSidebar("explorer");
+      showSidebar(command === "create_project" ? "search" : "explorer");
       setRecent((old) => {
         const list = [next.root, ...old.filter((p) => p !== next.root)].slice(0, 8);
         localStorage.setItem(RECENT_KEY, JSON.stringify(list));
         return list;
       });
       report(`${command === "create_project" ? "Мод создан" : "Проект открыт"}: ${next.root}`);
-      if (!archive && gamePak) await openArchive(gamePak);
+      if (pendingCopy && command === "create_project") {
+        setPendingCopy(null);
+        await addToMod(pendingCopy, true);
+      } else if (!archive && gamePak) await openArchive(gamePak);
     } catch (e) {
       fail(e);
+    } finally {
+      setBusy(false);
     }
   }
 
   async function pickProject() {
     try {
-      const path = await open({ directory: true });
+      const path = await open({ directory: true, defaultPath: prefs.projectsDir || undefined });
       if (path) await enterProject("open_project", { path });
     } catch (e) {
       fail(e);
@@ -246,12 +291,14 @@ export default function App() {
       if (path === archive?.path) return info("Архив уже открыт");
       if (!(await confirmDrop(isVpk))) return;
       setLoadingArchive(true);
-      info("Читаю дерево файлов VPK…");
+      info("Открываем ресурсы игры…");
       const count = await invoke<number>("open_vpk", { path });
       const name = path.split(/[\\/]/).pop() ?? path;
       closeTabs(isVpk); // id записей относятся только к открытому архиву
+      setTemplate(null);
       setArchive({ path, base: name.replace(/(_dir)?\.vpk$/i, ""), count });
       info("Архив открыт");
+      return true;
     } catch (e) {
       fail(e);
     } finally {
@@ -265,12 +312,19 @@ export default function App() {
     if (!archive && gamePak) openArchive(gamePak);
   }
 
-  function openGame() {
-    if (!gamePak && !archive) openArchive();
-    else {
-      showSidebar("search");
-      quickSearch();
+  async function startTemplate(next: Template) {
+    showSidebar("search");
+    if (!archive || (gamePak && archive.path !== gamePak)) {
+      if (!(await openArchive(gamePak))) return;
     }
+    setTemplate(next);
+    setBench((old) => ({ ...old, active: null }));
+  }
+
+  function openGame() {
+    setTemplate(null);
+    showSidebar("search");
+    if (!archive || (gamePak && isGamePak(archive.path) && archive.path !== gamePak)) openArchive(gamePak);
   }
 
   const openVpkFile = (f: FileRow) => openTab({ ...f, source: "vpk", version: 0 });
@@ -284,18 +338,53 @@ export default function App() {
     }
   }
 
-  async function addToMod(file: FileRow) {
+  async function restore(node: TreeNode) {
+    if (!originalPak) return report("Для восстановления откройте pak01_dir.vpk из папки game/dota.", true);
+    const key = `mod:${node.path}`;
+    if (dirtyRef.current.has(key)) return report("Сначала сохраните или отмените правки в этом файле.", true);
+    if (await confirm.ask({
+      title: "Вернуть оригинал из Dota 2?",
+      detail: `Файл в папке мода будет заменён исходной версией из игры.\n\n${node.path}`,
+      action: "Вернуть оригинал",
+    }) !== "save") return;
+    setBusy(true);
+    try {
+      await invoke("restore_original", { game: originalPak, path: node.path });
+      const reopen = bench.active === key;
+      closeTabs((k) => k === key);
+      const refreshed = (await refreshTree())?.find((n) => n.path === node.path);
+      if (reopen && refreshed) await openModFile(refreshed);
+      report(`Оригинал восстановлен: ${node.path}`);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addToMod(file: FileRow, created = false) {
+    if (!project && !created) {
+      setPendingCopy(file);
+      setNaming(true);
+      return;
+    }
     setBusy(true);
     try {
       type Added = { path: string; exists: boolean };
       let added = await invoke<Added>("add_to_mod", { id: file.id, overwrite: false });
       if (added.exists) {
-        const yes = await ask(`${added.path} уже есть в проекте. Заменить файлом из игры?`, { kind: "warning" });
-        if (!yes) return;
+        if (dirtyRef.current.has(`mod:${added.path}`)) {
+          return report("Сначала сохраните или отмените правки в копии мода.", true);
+        }
+        if (await confirm.ask({ title: "Заменить файл мода?", detail: `${added.path} уже есть в моде. Заменить его копией из архива?`, action: "Заменить" }) !== "save") return;
         added = await invoke<Added>("add_to_mod", { id: file.id, overwrite: true });
+        closeTabs((k) => k === `mod:${added.path}`);
       }
-      report(`Взято в мод: ${added.path}`);
-      await refreshTree();
+      report(`Добавлено в мод: ${added.path}`);
+      const tree = await refreshTree();
+      const node = tree?.find((n) => n.path === added.path);
+      showSidebar("explorer");
+      if (node) await openModFile(node);
     } catch (e) {
       fail(e);
     } finally {
@@ -324,12 +413,11 @@ export default function App() {
       if (!dest) {
         const picked = await save({ defaultPath: "pak01_dir.vpk", filters: [{ name: "Valve VPK", extensions: ["vpk"] }] });
         if (!picked) return;
-        dest = picked;
-      } else if (!(await ask(`Записать мод в ${dest}? Существующий архив будет заменён.`, { kind: "warning" }))) {
+        dest = /\.vpk$/i.test(picked) ? picked : `${picked}.vpk`;
+      } else if (await confirm.ask({ title: "Собрать мод в игру?", detail: `Существующий архив будет заменён.\n\n${dest}`, action: "Собрать" }) !== "save") {
         return;
       }
-      if (dirtyRef.current.size > 0 && !(await ask("Есть несохранённые правки, они не попадут в архив. Собрать?", { kind: "warning" })))
-        return;
+      if (!(await confirmDrop(isMod, true))) return;
       setBusy(true);
       setBuild({ kind: "building", text: "Сборка…" });
       try {
@@ -350,23 +438,42 @@ export default function App() {
   }
 
   // ── Панели и горячие клавиши ───────────────────────────────
-  function selectView(next: View) {
-    if (next === view && !collapsed) sidebar.current?.collapse();
-    else showSidebar(next);
+  function togglePanel() {
+    if (home) setHome(false);
+    else if (sidebar.current?.isCollapsed()) sidebar.current.expand();
+    else sidebar.current?.collapse();
   }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (page) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey) e.preventDefault();
+        return;
+      }
+      if (document.querySelector("dialog[open]")) return;
+      if (confirm.dialog || savingAll) {
+        if (e.key === "Escape") confirm.cancel();
+        if (e.ctrlKey || e.metaKey) e.preventDefault();
+        return;
+      }
+      if (e.key === "Escape" && modal) {
+        setPendingCopy(null);
+        setPalette(false);
+        setNaming(false);
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       // e.code не зависит от раскладки: сочетания работают и на русской.
-      if (e.code === "KeyS") return e.preventDefault(); // сохраняет активный TextEditor
+      if (e.code === "KeyS") return e.preventDefault(); // сохраняет активный редактор
       const actions: Record<string, () => unknown> = {
+        Comma: showSettings,
         KeyN: () => !busy && setNaming(true),
         KeyO: () => !busy && pickProject(),
         KeyB: () => !busy && buildMod(),
+        KeyE: () => !busy && openGame(),
         KeyP: () => (palette ? setPalette(false) : quickSearch()),
-        KeyW: () => bench.active && closeTab(bench.active),
-        Backslash: () => (collapsed ? sidebar.current?.expand() : sidebar.current?.collapse()),
+        KeyW: () => !home && bench.active && closeTab(bench.active),
+        Backslash: togglePanel,
       };
       const action = actions[e.code];
       if (!action) return;
@@ -391,121 +498,112 @@ export default function App() {
   // Смонтированы активная вкладка и вкладки с правками, чтобы правки не терялись.
   const mounted = bench.tabs.filter((t) => t.key === bench.active || dirty.has(t.key));
 
-  const resources = (title: string) => (
-    <ResourcePanel
-      title={title}
-      archive={archive}
-      gamePak={gamePak}
-      busy={busy || loadingArchive}
-      activeId={activeTab?.source === "vpk" ? activeTab.id : null}
-      canAdd={!!project}
-      onOpenArchive={openArchive}
-      onSelect={openVpkFile}
-      onAdd={addToMod}
-      onError={fail}
-    />
-  );
+  const canReturn = !!(project || archive || bench.tabs.length);
+  const working = busy || loadingArchive;
 
   return (
-    <div className="flex h-screen flex-col bg-ink font-sans text-[13px] text-slate-200">
-      <TitleBar
-        project={project}
-        targets={dota?.targets ?? []}
-        slot={slot}
-        onSlot={setSlot}
-        onSearch={quickSearch}
-        onBuild={buildMod}
-        building={build.kind === "building"}
-        busy={busy}
-        onError={fail}
-      />
+    <PreferencesContext.Provider value={prefs}>
+    <div className="studio relative isolate h-screen font-sans text-[13px] text-slate-200"
+      data-theme={theme} data-motion={prefs.animations ? "on" : "off"}
+      data-snow={theme === "winter" && prefs.animations && prefs.snow}>
+      <div className="flex h-full flex-col" inert={modal}>
+        <TitleBar
+          home={home}
+          canReturn={canReturn}
+          onHome={() => setHome(true)}
+          onReturn={() => setHome(false)}
+          onPanel={togglePanel}
+          onKeys={() => setPage("about")}
+          onSettings={showSettings}
+          project={project}
+          targets={dota?.targets ?? []}
+          slot={slot}
+          onSlot={setSlot}
+          onSearch={quickSearch}
+          onBuild={buildMod}
+          building={build.kind === "building"}
+          busy={busy}
+          onError={fail}
+        />
 
-      <div className="flex min-h-0 flex-1">
-        <ActivityBar current={collapsed ? null : view} onSelect={selectView} />
-        <div className="min-w-0 flex-1">
+        {home && (
+          <StartScreen onTemplate={startTemplate} recent={recent} detecting={!dota} gamePak={gamePak} archive={archive?.path} busy={working}
+            onCreate={() => setNaming(true)} onOpenFolder={pickProject} onOpenGame={openGame}
+            onOpenRecent={(path) => enterProject("open_project", { path })} />
+        )}
+        {/* Сохраняем размеры редакторов и состояние панелей при переходе на главную. */}
+        <div inert={home} className={`min-h-0 flex-1 p-2.5 ${home ? "invisible absolute inset-x-0 top-[52px] bottom-8" : "enter"}`}>
           <PanelGroup direction="horizontal" autoSaveId="ide-main">
-            <Panel
-              ref={sidebar}
-              collapsible
-              collapsedSize={0}
-              defaultSize={26}
-              minSize={18}
-              maxSize={50}
-              onCollapse={() => setCollapsed(true)}
-              onExpand={() => setCollapsed(false)}
-              className="bg-panel"
-            >
-              {/* Панели остаются смонтированными: сохраняются поиск и раскрытые папки. */}
-              <div className={view === "explorer" && !collapsed ? "h-full" : "hidden"}>
-                <PanelGroup direction="vertical" autoSaveId="ide-side">
-                  <Panel defaultSize={45} minSize={15}>
-                    <div className="flex h-full flex-col">
-                      <div className="flex items-center gap-2 px-3 py-1.5">
-                        <span className="min-w-0 flex-1 truncate font-medium">Файлы мода</span>
-                        <button onClick={() => setNaming(true)} disabled={busy} title="Создать мод (Ctrl+N)" aria-label="Создать мод" className="text-muted hover:text-slate-100">
-                          <Plus size={14} />
-                        </button>
-                        <button onClick={pickProject} disabled={busy} title="Открыть папку мода (Ctrl+O)" aria-label="Открыть папку мода" className="text-muted hover:text-slate-100">
-                          <FolderOpen size={14} />
-                        </button>
-                        {project && (
-                          <button onClick={refreshTree} title="Обновить дерево" aria-label="Обновить дерево" className="text-muted hover:text-slate-100">
-                            <RefreshCw size={13} />
-                          </button>
-                        )}
-                      </div>
-                      {project ? (
-                        <FileTree
-                          key={project.root}
-                          nodes={nodes}
-                          active={activeTab?.source === "mod" ? activeTab.path : null}
-                          onOpen={openModFile}
-                        />
-                      ) : (
-                        <p className="px-3 text-muted">Создайте мод или откройте его папку.</p>
-                      )}
+            <Panel ref={sidebar} collapsible collapsedSize={0} defaultSize={27} minSize={23} maxSize={50}>
+              <aside className="glass flex h-full flex-col overflow-hidden">
+                <ActivityBar current={view} onSelect={showSidebar} onSettings={showSettings}>
+                <div className={view === "explorer" ? "enter flex min-h-0 flex-1 flex-col" : "hidden"}>
+                  <div className="flex items-center px-2 pb-2">
+                    <span className="min-w-0 flex-1 truncate pl-2 font-semibold" title={project?.root}>{project?.name ?? "Файлы мода"}</span>
+                    <button onClick={() => setNaming(true)} disabled={busy} title="Создать мод (Ctrl+N)" aria-label="Создать мод" className="icon-btn"><Plus size={16} /></button>
+                    <button onClick={pickProject} disabled={busy} title="Открыть папку мода (Ctrl+O)" aria-label="Открыть папку мода" className="icon-btn"><FolderOpen size={16} /></button>
+                    {project && <button onClick={refreshTree} title="Обновить файлы" aria-label="Обновить файлы" className="icon-btn"><RefreshCw size={14} /></button>}
+                  </div>
+                  {project ? (
+                    <FileTree onRestore={restore} busy={working} key={project.root} nodes={nodes} active={activeTab?.source === "mod" ? activeTab.path : null}
+                      onOpen={openModFile} onBrowse={openGame} />
+                  ) : (
+                    <div className="space-y-3 px-4 text-muted">
+                      <p>Откройте папку или создайте мод, чтобы редактировать копии файлов игры.</p>
+                      <button className="btn" onClick={() => setNaming(true)}>Создать мод</button>
                     </div>
-                  </Panel>
-                  <PanelResizeHandle className="ide-handle h-px" />
-                  <Panel minSize={20}>{resources("Ресурсы Dota 2")}</Panel>
-                </PanelGroup>
-              </div>
-              <div className={view === "search" && !collapsed ? "h-full" : "hidden"}>{resources("Поиск по VPK")}</div>
-              {view === "hotkeys" && !collapsed && <HotkeysPanel />}
+                  )}
+                </div>
+                <div className={view === "search" ? "enter min-h-0 flex-1" : "hidden"}>
+                  <ResourcePanel key={template?.title ?? "all"} template={template} onClearTemplate={() => setTemplate(null)} archive={archive} gamePak={gamePak} busy={working} loading={loadingArchive}
+                    activeId={activeTab?.source === "vpk" ? activeTab.id : null} canAdd={!!project || !!template}
+                    onOpenArchive={openArchive} onSelect={openVpkFile} onAdd={addToMod} onError={fail} />
+                </div>
+                </ActivityBar>
+              </aside>
             </Panel>
-            <PanelResizeHandle className="ide-handle w-px" />
+            <PanelResizeHandle className="ide-handle w-2.5" />
             <Panel minSize={40}>
-              <div className="flex h-full flex-col">
+              <div className="glass flex h-full flex-col overflow-hidden">
                 <EditorTabs
                   tabs={bench.tabs}
                   active={bench.active}
                   dirty={dirty}
-                  onActivate={(key) => setBench((b) => ({ ...b, active: key }))}
+                  onActivate={(key) => key === null ? setHome(true) : setBench((b) => ({ ...b, active: key }))}
                   onClose={closeTab}
                 />
                 <div className="relative min-h-0 flex-1">
                   {!activeTab && (
-                    <div className="absolute inset-0">
-                      <StartScreen
-                        recent={recent}
-                        dota={dota}
-                        gamePak={gamePak}
-                        busy={busy}
-                        onCreate={() => setNaming(true)}
-                        onOpenFolder={pickProject}
-                        onOpenGame={openGame}
-                        onOpenRecent={(path) => enterProject("open_project", { path })}
-                      />
+                    <div className="enter absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
+                      <span className="glass mb-2 p-4 text-accent-hover"><Box size={32} strokeWidth={1.4} /></span>
+                      <h2 className="text-xl font-semibold">{template?.title ?? (project ? "Что хотите изменить?" : "Ресурсы Dota 2")}</h2>
+                      <p className="max-w-sm text-sm leading-relaxed text-muted">
+                        {template ? `${template.hint}. Выберите файл слева и добавьте его в мод.` : project ? "Откройте файл мода или найдите ресурс игры и нажмите «Добавить в мод». Оригинал останется в игре."
+                          : "Выберите файл слева для просмотра. Чтобы изменить текст или сохранить копию в моде, создайте мод."}
+                      </p>
+                      <div className="mt-2 flex gap-2">
+                        {!project && <button className="primary" onClick={() => setNaming(true)}><Plus size={15} />Создать мод</button>}
+                        <button className={project ? "primary" : "btn"} disabled={working} onClick={archive || gamePak ? quickSearch : openGame}>
+                          <Search size={15} />{archive || gamePak ? "Найти файл" : "Выбрать архив игры"}
+                        </button>
+                      </div>
                     </div>
                   )}
                   {mounted.map((tab) => (
                     // invisible, а не hidden: редактор и 3D-сцена сохраняют свои размеры.
-                    <div key={tab.key} className={`absolute inset-0 ${tab.key === bench.active ? "" : "invisible"}`}>
+                    <div key={tab.key} className={`absolute inset-0 ${tab.key === bench.active ? "enter" : "invisible"}`}>
                       <Preview
-                        active={tab.key === bench.active}
+                        active={!home && !modal && tab.key === bench.active}
+                        modRoot={tab.source === "mod" ? project?.root : undefined}
+                        gamePak={originalPak}
+                        saveRef={(handle) => {
+                          if (handle) savers.current.set(tab.key, handle);
+                          else savers.current.delete(tab.key);
+                        }}
+                        onCreate={!project ? () => { setPendingCopy(tab); setNaming(true); } : undefined}
                         file={tab}
                         volume={volume(tab)}
-                        busy={busy}
+                        busy={working}
                         onExtract={() => extract(tab)}
                         onAdd={project && tab.source === "vpk" ? () => addToMod(tab) : undefined}
                         onDiscard={() => discard(tab.key)}
@@ -519,24 +617,26 @@ export default function App() {
             </Panel>
           </PanelGroup>
         </div>
-      </div>
 
-      <StatusBar
-        dota={dota === null ? null : dota.vpks.length > 0}
-        path={activePath}
-        message={status.text}
-        error={status.error}
-        unsaved={dirty.size}
-        vpkCount={archive?.count ?? null}
-        build={build}
-      />
+        {!home && <StatusBar
+          dota={dota === null ? null : !!gamePak || !!(archive && isGamePak(archive.path))}
+          path={activePath}
+          message={status.text}
+          error={status.error}
+          unsaved={dirty.size}
+          vpkCount={archive?.count ?? null}
+          build={build}
+        />}
+      </div>
+      {page && <Settings model={settings} initial={page} onClose={() => setPage(null)} />}
 
       {palette && (
         <QuickOpen
           nodes={nodes}
           hasArchive={!!archive}
           loading={loadingArchive}
-          canAdd={!!project}
+          canAdd={!!project && !working}
+          onBrowse={() => { setPalette(false); openGame(); }}
           onOpenMod={openModFile}
           onOpenVpk={openVpkFile}
           onAdd={addToMod}
@@ -544,10 +644,12 @@ export default function App() {
           onError={fail}
         />
       )}
-      {naming && (
-        <NewModDialog onCancel={() => setNaming(false)} onSubmit={(name) => enterProject("create_project", { name })} />
+      {naming && !confirm.dialog && (
+        <NewModDialog directory={prefs.projectsDir} copying={!!pendingCopy} onCancel={() => { setPendingCopy(null); setNaming(false); }} onSubmit={(name) => enterProject("create_project", { name })} />
       )}
+      {confirm.dialog}
       <Toasts toasts={toasts} onDismiss={(id) => setToasts((old) => old.filter((t) => t.id !== id))} />
     </div>
+    </PreferencesContext.Provider>
   );
 }

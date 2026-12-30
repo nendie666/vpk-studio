@@ -1,36 +1,32 @@
-import { Files, Keyboard, Search } from "lucide-react";
+import type { ReactNode } from "react";
+import { Files, Box, Settings } from "lucide-react";
 
-export type View = "explorer" | "search" | "hotkeys";
-
+export type View = "explorer" | "search";
 const ITEMS = [
-  { view: "explorer", Icon: Files, label: "Проводник и ресурсы Dota 2" },
-  { view: "search", Icon: Search, label: "Поиск по VPK" },
-  { view: "hotkeys", Icon: Keyboard, label: "Горячие клавиши" },
+  { view: "explorer", Icon: Files, label: "Мод" },
+  { view: "search", Icon: Box, label: "Ресурсы" },
 ] as const;
 
-type Props = { current: View | null; onSelect: (view: View) => void };
-
-export default function ActivityBar({ current, onSelect }: Props) {
-  const index = ITEMS.findIndex((item) => item.view === current);
+export default function ActivityBar({ current, onSelect, onSettings, children }: {
+  current: View; onSelect: (view: View) => void; onSettings: () => void; children: ReactNode;
+}) {
   return (
-    <nav aria-label="Панели" className="relative w-11 shrink-0 border-r border-line bg-panel">
-      <span
-        aria-hidden
-        className={`absolute left-0 top-0 h-11 w-0.5 bg-accent transition-all duration-200 ${index < 0 ? "opacity-0" : ""}`}
-        style={{ transform: `translateY(${Math.max(index, 0) * 44}px)` }}
-      />
+    <>
+    <nav aria-label="Панели" className="activity relative m-2 flex shrink-0 rounded-xl border border-line bg-black/25 p-1">
+      <span aria-hidden className={`absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg border border-white/10 bg-white/10 shadow-sm transition-transform duration-200 ${current === "search" ? "translate-x-full" : ""}`} />
       {ITEMS.map(({ view, Icon, label }) => (
-        <button
-          key={view}
-          onClick={() => onSelect(view)}
-          title={`${label} (повторный клик сворачивает панель)`}
-          aria-label={label}
-          aria-pressed={current === view}
-          className={`flex h-11 w-full items-center justify-center ${current === view ? "text-slate-100" : "text-muted hover:text-slate-200"}`}
-        >
-          <Icon size={19} strokeWidth={1.6} />
+        <button key={view} onClick={() => onSelect(view)} aria-pressed={current === view}
+          className={`relative flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg text-xs font-medium ${current === view ? "text-white" : "text-muted hover:text-slate-200"}`}>
+          <Icon size={15} />{label}
         </button>
       ))}
     </nav>
+    {children}
+    <div className="shrink-0 border-t border-line p-2">
+      <button className="btn w-full justify-start gap-2" onClick={onSettings} title="Настройки (Ctrl+,)">
+        <Settings size={16} />Настройки
+      </button>
+    </div>
+    </>
   );
 }
