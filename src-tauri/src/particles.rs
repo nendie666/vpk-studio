@@ -75,6 +75,10 @@ fn channels(key: &str, v: &Value) -> Option<([u8; 3], bool)> {
 }
 
 impl Particle {
+    pub(crate) fn batch_info(self) -> (u32, usize, Vec<String>) {
+        (self.crc, if self.editable { self.colors.len() } else { 0 }, self.children)
+    }
+
     fn field(&mut self, k: &str, v: &Value) {
         if let Some((rgb, _)) = channels(k, v) {
             self.colors.push(Color {

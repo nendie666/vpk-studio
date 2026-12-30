@@ -1,4 +1,5 @@
 mod audio;
+mod bundles;
 mod pack;
 mod particles;
 mod preview;
@@ -477,6 +478,10 @@ pub fn run() {
         .manage(AppState::default())
         .manage(Workspace::default())
         .invoke_handler(tauri::generate_handler![
+            bundles::hero_folders,
+            bundles::hero_search,
+            bundles::model_textures,
+            bundles::apply_bundle,
             startup_vpk,
             original_rgba,
             restore_original,

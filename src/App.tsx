@@ -7,6 +7,8 @@ import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from
 import { Box, FolderOpen, Plus, RefreshCw, Search } from "lucide-react";
 import "./App.css";
 import ActivityBar, { type View } from "./ActivityBar";
+import { BundleCard, BundleTools, type Job, type BatchResult } from "./Bundles";
+import type { Bundle } from "./heroes";
 import EditorTabs, { removeTabs, type Bench, type Tab } from "./EditorTabs";
 import FileTree, { type TreeNode } from "./FileTree";
 import Settings, { type SettingsPage } from "./Settings";
@@ -54,6 +56,10 @@ export default function App() {
   const [home, setHome] = useState(true);
   const [palette, setPalette] = useState(false);
   const [naming, setNaming] = useState(false);
+  const [bundle, setBundle] = useState<Bundle | null>(null);
+  const [pendingJob, setPendingJob] = useState<Job | null>(null);
+  const [textureRequest, setTextureRequest] = useState<{ path: string } | null>(null);
+  useEffect(() => { if (!naming) setPendingJob(null); }, [naming]);
   const confirm = useConfirmation();
   const savers = useRef(new Map<string, SaveHandle>());
   const [savingAll, setSavingAll] = useState(false);
@@ -147,6 +153,7 @@ export default function App() {
   }
 
   function openTab(file: Selected) {
+    setBundle(null);
     setHome(false);
     const tab: Tab = { ...file, key: `${file.source}:${file.path}` };
     setBench((b) => ({
@@ -262,6 +269,7 @@ export default function App() {
         return list;
       });
       report(`${command === "create_project" ? "Мод создан" : "Проект открыт"}: ${next.root}`);
+      if (pendingJob && command === "create_project") await runBundle(pendingJob, next);
       if (pendingCopy && command === "create_project") {
         setPendingCopy(null);
         await addToMod(pendingCopy, true, pendingCopy.edit);
@@ -295,6 +303,7 @@ export default function App() {
       const count = await invoke<number>("open_vpk", { path });
       const name = path.split(/[\\/]/).pop() ?? path;
       closeTabs(isVpk); // id записей относятся только к открытому архиву
+      setBundle(null);
       setTemplate(null);
       setArchive({ path, base: name.replace(/(_dir)?\.vpk$/i, ""), count });
       info("Архив открыт");
@@ -313,6 +322,7 @@ export default function App() {
   }
 
   async function startTemplate(next: Template) {
+    setBundle(null);
     showSidebar("search");
     if (!archive || (gamePak && archive.path !== gamePak)) {
       if (!(await openArchive(gamePak))) return;
@@ -358,6 +368,50 @@ export default function App() {
     } catch (e) {
       fail(e);
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runBundle(job: Job, created?: Project): Promise<boolean> {
+    const mod = created ?? project;
+    if (!mod) {
+      setPendingJob(job);
+      setNaming(true);
+      return false;
+    }
+    if (savingRef.current || (busy && !created)) return false;
+    if (job.color && !created && await confirm.ask({
+      title: job.recursive ? "Перекрасить эффект и его дочерние эффекты?" : "Перекрасить эффекты набора?",
+      detail: "Все доступные RGB-цвета будут заменены выбранным цветом в моде «" + mod.name + "». Файлы с несохранёнными правками будут пропущены, кроме выбранного основного эффекта.",
+      action: "Перекрасить",
+    }) !== "save") return false;
+    savingRef.current = true;
+    setSavingAll(true);
+    setBusy(true);
+    info(job.color ? "Перекрашиваем эффекты…" : "Добавляем набор…");
+    try {
+      const protectedPaths = [...dirtyRef.current].filter(isMod).map(k => k.slice(4))
+        .filter(p => !job.local || p !== job.paths[0]);
+      const result = await invoke<BatchResult>("apply_bundle", { job: {
+        ...job, recursive: !!job.recursive, local: !!job.local, root: mod.root,
+        archive: archive?.path, game: gamePak, protected: protectedPaths,
+      } });
+      if (job.recursive && result.written) {
+        const key = (job.local ? "mod:" : "vpk:") + job.paths[0];
+        setDirty(key,false);
+        if (!job.local) closeTabs(k => k === key);
+      }
+      await refreshTree();
+      const summary = `Сохранено ${result.written} · Пропущено ${result.skipped} · Ошибок ${result.failed}`;
+      info(summary);
+      toast(job.color ? "Перекраска эффектов" : "Копирование набора", [summary, ...result.errors].join("\n"), !!result.failed);
+      return result.written > 0;
+    } catch (e) {
+      fail(e);
+      return false;
+    } finally {
+      savingRef.current = false;
+      setSavingAll(false);
       setBusy(false);
     }
   }
@@ -520,6 +574,9 @@ export default function App() {
 
   return (
     <PreferencesContext.Provider value={prefs}>
+    <BundleTools.Provider value={{ run: runBundle, archive: archive?.path, game: gamePak,
+      localTextures: nodes.filter(n => n.path.endsWith(".vtex_c")).map(n => n.path),
+      texture: path => { setTextureRequest({path}); void showChild(path); } }}>
     <div className="studio relative isolate h-screen font-sans text-[13px] text-slate-200"
       data-theme={theme} data-motion={prefs.animations ? "on" : "off"}
       data-snow={theme === "winter" && prefs.animations && prefs.snow}>
@@ -572,6 +629,10 @@ export default function App() {
                 </div>
                 <div className={view === "search" ? "enter min-h-0 flex-1" : "hidden"}>
                   <ResourcePanel key={template?.title ?? "all"} template={template} onClearTemplate={() => setTemplate(null)} archive={archive} gamePak={gamePak} busy={working} loading={loadingArchive}
+                    selectedBundle={bundle?.title} onBundle={(next) => {
+                      setBundle(next);
+                      if (next) setBench(b => ({ ...b, active: null }));
+                    }}
                     activeId={activeTab?.source === "vpk" ? activeTab.id : null} canAdd={!!project || !!template}
                     onOpenArchive={openArchive} onSelect={openVpkFile} onAdd={addToMod} onError={fail} />
                 </div>
@@ -584,11 +645,12 @@ export default function App() {
                   tabs={bench.tabs}
                   active={bench.active}
                   dirty={dirty}
-                  onActivate={(key) => key === null ? setHome(true) : setBench((b) => ({ ...b, active: key }))}
+                  onActivate={(key) => { setBundle(null); if (key === null) setHome(true); else setBench((b) => ({ ...b, active: key })); }}
                   onClose={closeTab}
                 />
                 <div className="relative min-h-0 flex-1">
-                  {!activeTab && (
+                  {!activeTab && bundle && <BundleCard key={bundle.title} bundle={bundle} busy={working} onFile={openVpkFile} />}
+                  {!activeTab && !bundle && (
                     <div className="enter absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
                       <span className="glass mb-2 p-4 text-accent-hover"><Box size={32} strokeWidth={1.4} /></span>
                       <h2 className="text-xl font-semibold">{template?.title ?? (project ? "Что хотите изменить?" : "Ресурсы Dota 2")}</h2>
@@ -608,6 +670,8 @@ export default function App() {
                     // invisible, а не hidden: редактор и 3D-сцена сохраняют свои размеры.
                     <div key={tab.key} className={`absolute inset-0 ${tab.key === bench.active ? "enter" : "invisible"}`}>
                       <Preview
+                        textureRequest={textureRequest?.path.toLowerCase() === tab.path.toLowerCase() ? textureRequest : null}
+                        onTextureOpened={() => setTextureRequest(null)}
                         active={!home && !modal && tab.key === bench.active}
                         modRoot={tab.source === "mod" ? project?.root : undefined}
                         gamePak={originalPak}
@@ -667,6 +731,7 @@ export default function App() {
       {confirm.dialog}
       <Toasts toasts={toasts} onDismiss={(id) => setToasts((old) => old.filter((t) => t.id !== id))} />
     </div>
+    </BundleTools.Provider>
     </PreferencesContext.Provider>
   );
 }

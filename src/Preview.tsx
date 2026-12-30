@@ -24,6 +24,8 @@ type Source = { text: string; crlf: boolean };
 export type Selected = FileRow & { source: "vpk" | "mod"; version: number };
 
 type Props = {
+  textureRequest: { path: string } | null;
+  onTextureOpened: () => void;
   file: Selected;
   volume: string;
   busy: boolean;
@@ -47,7 +49,7 @@ const CHECKER = {
   backgroundSize: "20px 20px",
 };
 
-export default function Preview({ file, onParticleSave, onChild, volume, modRoot, gamePak, saveRef, onCreate, busy, active, onAdd, onExtract, onStatus, onDirty, onDiscard }: Props) {
+export default function Preview({ file, textureRequest, onTextureOpened, onParticleSave, onChild, volume, modRoot, gamePak, saveRef, onCreate, busy, active, onAdd, onExtract, onStatus, onDirty, onDiscard }: Props) {
   const [editing, setEditing] = useState(false);
   const [wireframe, setWireframe] = useState(false);
   const [data, setData] = useState<Data | null>(null);
@@ -122,6 +124,12 @@ export default function Preview({ file, onParticleSave, onChild, volume, modRoot
   const editable =
     (data?.kind === "texture" && !!data.url) || (data?.kind === "image" && /\.(png|jpe?g)$/i.test(name));
 
+  useEffect(() => {
+    if (!active || !textureRequest || (!data && !error)) return;
+    if (editable) setEditing(true);
+    onTextureOpened();
+  }, [active, textureRequest, data, error, editable]);
+
   async function toggleEditor() {
     if (editing && !(await onDiscard())) return;
     setEditing(!editing);
@@ -186,13 +194,13 @@ export default function Preview({ file, onParticleSave, onChild, volume, modRoot
         )}
         {sound && <AudioPlayer id={file.id} name={name} active={active} version={file.version} inMod={file.source === "mod"}
           saveRef={saveRef} onDirty={onDirty} onStatus={onStatus} />}
-        {particle && <ParticleView id={file.id} active={active} version={file.version} inMod={file.source === "mod"}
+        {particle && <ParticleView path={file.path} id={file.id} active={active} version={file.version} inMod={file.source === "mod"}
           onSaveCopy={onParticleSave} onCopy={onAdd ?? onCreate} onChild={onChild} busy={busy} saveRef={saveRef} onDirty={onDirty} onStatus={onStatus} />}
         {!particle && !sound && !asText && ((!data && !error) || source === undefined) && (
           <Loader2 size={18} aria-label="Загрузка" className="m-auto animate-spin text-muted" />
         )}
 
-        {data?.kind === "model" && !error && <ModelView id={file.id} wireframe={wireframe} onError={setError} />}
+        {data?.kind === "model" && !error && <ModelView path={file.path} id={file.id} wireframe={wireframe} onError={setError} />}
 
       </Suspense>
       {editing && (

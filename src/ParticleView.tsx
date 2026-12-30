@@ -1,4 +1,5 @@
-import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { BundleTools } from "./Bundles";
 import { invoke } from "@tauri-apps/api/core";
 import { Braces, Crosshair, Pause, Pipette, Play, RotateCcw, Save, Sparkles, Undo2 } from "lucide-react";
 import type { SaveRef } from "./Confirmation";
@@ -6,6 +7,7 @@ import type { ParticleEdit } from "./files";
 import { makeScene, type Particle } from "./particleScene";
 
 type Props = {
+  path: string;
   id: number; active: boolean; busy: boolean; inMod: boolean; version: number;
   saveRef: SaveRef; onDirty: (v: boolean) => void; onStatus: (text: string, error?: boolean) => void;
   onCopy?: () => void;
@@ -40,7 +42,10 @@ function Stage({ effect, colors, active }: { effect: Particle; colors: string[];
   </div>;
 }
 
-export default function ParticleView({ id, active, busy, inMod, version, saveRef, onDirty, onStatus, onSaveCopy, onCopy, onChild }: Props) {
+export default function ParticleView({ path, id, active, busy, inMod, version, saveRef, onDirty, onStatus, onSaveCopy, onCopy, onChild }: Props) {
+  const { run } = useContext(BundleTools)!;
+  const [familyColor, setFamilyColor] = useState("#458aff");
+  const [revision, setRevision] = useState(0);
   const [effect, setEffect] = useState<Particle>();
   const [error, setError] = useState("");
   const [code, setCode] = useState(false);
@@ -66,13 +71,14 @@ export default function ParticleView({ id, active, busy, inMod, version, saveRef
       setTarget(-1);
     }).catch(e => { if (!stale) setError(String(e)); });
     return () => { stale = true; };
-  }, [id, version, dirty, saving]);
+  }, [id, version, dirty, saving, revision]);
 
   function apply(next: string[]) {
     setColors(next);
     onDirty(!!effect && effect.colors.some((c, i) => hex(c.rgb) !== next[i]));
   }
   function paint(value: string) {
+    setFamilyColor(value);
     apply(colors.map((old, i) => target < 0 || target === i ? value : old));
   }
   async function sample() {
@@ -122,7 +128,21 @@ export default function ParticleView({ id, active, busy, inMod, version, saveRef
 
   if (error) return <p className="selectable m-auto max-w-md p-6 text-muted">{error}</p>;
   if (!effect) return <p className="m-auto text-muted">Читаем параметры эффекта…</p>;
-  const selected = colors[Math.max(0, target)];
+  const selected = editable ? colors[Math.max(0, target)] : undefined;
+  async function recolorFamily() {
+    if (!effect || pending.current) return;
+    pending.current = true;
+    try {
+      const ok = await run({ paths: [path], recursive: true, local: inMod, crc: effect.crc,
+        color: rgb(selected ?? familyColor) });
+      if (ok && inMod) {
+        onDirty(false);
+        setEffect(undefined);
+        setColors([]);
+        setRevision(v => v + 1);
+      }
+    } finally { pending.current = false; }
+  }
   return <>
     <div className="frost-bar flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
       <strong className="mr-auto flex items-center gap-2"><Sparkles size={16} className="text-accent-hover" />Particle Studio</strong>
@@ -171,6 +191,11 @@ export default function ParticleView({ id, active, busy, inMod, version, saveRef
           <section key={label}><h3 className="mb-1.5 font-semibold">{label} · {list.length}</h3>
             {list.map((name,i) => <p key={i} className="selectable break-all py-0.5 font-mono text-[11px] text-muted">{name}</p>)}</section>)}
         {!!effect.children.length && <section><h3 className="mb-2 font-semibold">Дочерние эффекты</h3>
+          <label className="mb-2 flex items-center gap-2">
+            <input type="color" value={selected ?? familyColor} aria-label="Цвет всего эффекта" onChange={e => editable ? paint(e.target.value) : setFamilyColor(e.target.value)} />
+            {(selected ?? familyColor).toUpperCase()}
+          </label>
+          <button className="primary mb-2 w-full" disabled={saving || busy} onClick={recolorFamily}>Перекрасить вместе с дочерними эффектами</button>
           {effect.children.map((path,i) => <button key={i} className="block w-full truncate py-1 text-left text-accent-hover hover:underline" title={path} onClick={() => onChild(path)}>{path.split("/").pop()}</button>)}
         </section>}
       </aside>

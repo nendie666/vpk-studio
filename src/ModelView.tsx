@@ -1,12 +1,27 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { BundleTools } from "./Bundles";
 import { invoke } from "@tauri-apps/api/core";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-type Props = { id: number; wireframe: boolean; onError: (message: string) => void };
+type Props = { id: number; path: string; wireframe: boolean; onError: (message: string) => void };
 
-export default function ModelView({ id, wireframe, onError }: Props) {
+export default function ModelView({ id, path, wireframe, onError }: Props) {
+  const { archive, game, localTextures, texture } = useContext(BundleTools)!;
+  const [textures, setTextures] = useState<string[]>([]);
+  const [textureError, setTextureError] = useState("");
+  const folder = path.slice(0,path.lastIndexOf("/")+1).toLowerCase().replace(/^materials\//, "");
+  const related = [...new Set([...localTextures.filter(p => folder && p.toLowerCase().replace(/^materials\//, "").startsWith(folder)), ...textures])];
+  useEffect(() => {
+    let stale = false;
+    setTextureError("");
+    setTextures([]);
+    invoke<string[]>("model_textures",{model:path,path:archive ?? null,game:game ?? null})
+      .then(rows => { if (!stale) setTextures(rows); })
+      .catch(e => { if (!stale) setTextureError(String(e)); });
+    return () => { stale = true; };
+  }, [path,archive,game]);
   const box = useRef<HTMLDivElement>(null);
   const material = useRef<THREE.MeshStandardMaterial | null>(null);
   const [stats, setStats] = useState("Загрузка модели…");
@@ -115,6 +130,14 @@ export default function ModelView({ id, wireframe, onError }: Props) {
       <p title={stats} className="border-t border-line bg-panel px-3 py-2 text-center text-xs text-muted">
         {stats.startsWith("Загрузка") ? stats : "Перетаскивайте мышью для вращения · Колесо — масштаб"}
       </p>
+      <details className="max-h-[34%] overflow-auto border-t border-line p-3">
+        <summary className="font-medium">Текстуры этой модели · {related.length}</summary>
+        <p className="my-2 text-xs text-muted">{textureError || (related.length ? "Из папок модели и материалов. Нажмите, чтобы открыть редактор." : "В папках модели и материалов нет текстур.")}</p>
+        <div className="grid grid-cols-2 gap-1">
+          {related.map(p => <button key={p} title={p} onClick={() => texture(p)}
+            className="truncate rounded-lg bg-white/5 px-3 py-2 text-left text-xs hover:text-accent-hover">{p.split("/").pop()}</button>)}
+        </div>
+      </details>
     </div>
   );
 }
