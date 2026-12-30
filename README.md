@@ -1,7 +1,34 @@
-# Tauri + React + Typescript
+VPK Studio
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
+Лёгкая среда разработки модов для Dota 2 на Rust + Tauri v2. Сделал её для себя и всех, кто ковыряется в ресурсах Source 2, чтобы не держать открытыми по 4 разных утилиты ради одной текстуры или скрипта.
+Установщик весит 2.92 МБ, программа запускается мгновенно и в простое ест около 3.8 МБ ОЗУ.
 
-## Recommended IDE Setup
+Что умеет
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+• Весь pak01_dir.vpk под рукой — сама находит установленную Dota 2 через Steam и за доли секунды ищет по 400 000+ файлам игры с фильтрами по типам.
+• Рабочие пространства (Mod Workspaces) — создаёшь проект мода, ищешь любой ассет в игре и жмёшь «Взять в мод»: файл сам копируется в папку проекта со всей нужной вложенностью папок.
+• Текстуры .vtex_c — декодирует BC7, DXT5 и RGBA8888, позволяет подрисовать текстуру прямо в окне (кисть, ластик, пипетка, заливка) и запаковать обратно в рабочий .vtex_c.
+• 3D-вьюпорт .vmdl_c — распаковывает скомпилированные модели из KV3 v5 + meshopt и крутит их прямо во вкладке.
+• Редактор скриптов и KV — подсветка синтаксиса (CodeMirror) для .kv, .kv3, .vdf, .txt, .lua, .json, .css и .cfg с сохранением по Ctrl+S.
+• Сборка в один клик — жмёшь Ctrl+B (или кнопку «Собрать мод»), и проект сам пакуется в выбранный слот игры (например, dota_russian/pak30_dir.vpk).
+
+Установка
+
+1. Перейдите в раздел Releases.
+2. Скачайте VPK Studio_1.0.0_x64-setup.exe и запустите установщик.
+
+Сборка из исходников
+
+Если хотите собрать проект самостоятельно, понадобятся установленные Node.js и Rust:
+bash
+git clone https://github.com/nendie666/vpk-studio.git
+cd vpk-studio
+npm install
+npm run tauri build
+Используйте код с осторожностью.
+Готовый установщик появится в src-tauri/target/release/bundle/nsis/.
+
+Стек
+
+• Ядро: Rust (свои парсеры VPK v2, VTEX, VMDL / KV3 v5, упаковщик VPK, автопоиск Steam)
+• Оболочка и UI: Tauri v2, React, TypeScript, Tailwind CSS, CodeMirror, Three.js
